@@ -1,5 +1,6 @@
 /**
  * Route Konteks Situasi — S1: GET /api/konteks/bahaya · S2: GET /api/konteks/ringkasan
+ * S4: GET /api/konteks/berita
  *
  * Mengembalikan hasil dari modul sumber/ringkasan apa adanya. Semua panggilan
  * ke sumber pihak ketiga dilakukan backend (P2) dan respons tidak di-cache publik.
@@ -12,13 +13,16 @@ import {
   hitungRingkasan as hitungRingkasanBawaan,
   type RingkasanKonteks,
 } from "../konteks/ringkasan";
+import { ambilBerita as ambilBeritaBawaan, type HasilBerita } from "../konteks/berita/feed";
 
 export type AmbilBahayaFn = (opsi?: { paksaSegar?: boolean }) => Promise<HasilBahaya>;
 export type HitungRingkasanFn = (opsi?: { paksa?: boolean }) => Promise<RingkasanKonteks>;
+export type AmbilBeritaFn = (opsi?: { paksaSegar?: boolean }) => Promise<HasilBerita>;
 
 export function createKonteksRoutes(
   ambil: AmbilBahayaFn = ambilBahayaBawaan,
-  hitung: HitungRingkasanFn = hitungRingkasanBawaan
+  hitung: HitungRingkasanFn = hitungRingkasanBawaan,
+  ambilBeritaFn: AmbilBeritaFn = ambilBeritaBawaan
 ): Router {
   const router = Router();
 
@@ -49,6 +53,26 @@ export function createKonteksRoutes(
 
     const ringkasan = await hitung({ paksa });
     res.json(ringkasan);
+  });
+
+  router.get("/konteks/berita", requireLogin, async (req, res) => {
+    const paksaSegar = req.query.paksaSegar === "true" || req.query.paksaSegar === "1";
+    res.setHeader("Cache-Control", "no-store");
+
+    try {
+      const hasil = await ambilBeritaFn({ paksaSegar });
+      res.json(hasil);
+    } catch (err) {
+      // Modul berita seharusnya tidak melempar; jaring pengaman agar kegagalan
+      // feed tetap berupa 200 + keterbatasan, bukan 500.
+      res.json({
+        diambil_pada: new Date().toISOString(),
+        butir: [],
+        keterbatasan: [
+          `news wire tidak dapat diambil: ${err instanceof Error ? err.message : String(err)}`,
+        ],
+      } satisfies HasilBerita);
+    }
   });
 
   return router;
