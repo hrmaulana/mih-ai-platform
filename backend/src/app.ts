@@ -11,9 +11,12 @@ import skillsRoutes from "./routes/skills";
 import earlyWarningRoutes from "./routes/early-warning";
 import pantauBeritaRoutes from "./routes/pantau-berita";
 import feedbackRoutes from "./routes/feedback";
+import { createKonteksRoutes, type AmbilBahayaFn } from "./routes/konteks";
 import type { LoginRateLimitOptions } from "./lib/loginRateLimit";
 
-export function createApp(opts: { loginRateLimit?: LoginRateLimitOptions } = {}) {
+export function createApp(
+  opts: { loginRateLimit?: LoginRateLimitOptions; ambilBahaya?: AmbilBahayaFn } = {},
+) {
   const app = express();
   app.use(express.json({ limit: "1mb" }));
   app.use(loadSession);
@@ -26,6 +29,7 @@ export function createApp(opts: { loginRateLimit?: LoginRateLimitOptions } = {})
   app.use("/api", earlyWarningRoutes);
   app.use("/api", pantauBeritaRoutes);
   app.use("/api", feedbackRoutes);
+  app.use("/api", createKonteksRoutes(opts.ambilBahaya));
   app.use("/api/admin", adminRoutes);
   app.use("/api/admin", metricsRoutes);
   app.get("/health", (_req, res) => res.json({ ok: true }));
