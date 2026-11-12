@@ -45,6 +45,25 @@ export interface KonteksRingkasan {
   bukti: { skema: string; sha256: string };
 }
 
+/* S5 — lapisan penerbangan sipil (ADS-B). Antarmuka persis dokumen slice. */
+export interface Pesawat {
+  hex: string;
+  callsign: string | null;
+  lat: number;
+  lon: number;
+  alt_ft: number | null;
+  kecepatan_kt: number | null;
+}
+
+export interface KonteksPenerbangan {
+  sumber: string;
+  diambil_pada: string;
+  jumlah: number;
+  disaring: number;
+  pesawat: Pesawat[];
+  keterbatasan: string[];
+}
+
 /* ------------------------------------------------------------------ */
 /* Label provenance: "sumber · waktu ambil"                            */
 /* ------------------------------------------------------------------ */
@@ -291,16 +310,96 @@ function Angka({ label, nilai, sub }: { label: string; nilai: number; sub?: stri
 }
 
 /* ------------------------------------------------------------------ */
+/* S5 — Lapisan penerbangan sipil (ADS-B) + penanda kapal belum aktif  */
+/* ------------------------------------------------------------------ */
+
+function formatAngka(nilai: number | null, satuan: string): string {
+  return nilai === null ? "—" : `${nilai} ${satuan}`;
+}
+
+export function LapisanPenerbangan({ penerbangan }: { penerbangan: KonteksPenerbangan | null }) {
+  return (
+    <section className="mb-6">
+      <div className="mb-2">
+        <h2 className="text-lg font-bold text-slate-900">Penerbangan sipil</h2>
+        {penerbangan && (
+          <Provenans sumber={penerbangan.sumber} waktu={penerbangan.diambil_pada} />
+        )}
+      </div>
+
+      {penerbangan && (
+        <>
+          {penerbangan.pesawat.length === 0 && (
+            <PanelDataTerakhir sebab={penerbangan.keterbatasan} />
+          )}
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="rounded-lg border border-slate-200 bg-white p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                pesawat sipil terpantau
+              </p>
+              <p className="mt-1 text-3xl font-extrabold text-blue-900">{penerbangan.jumlah}</p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                disaring (militer/state): {penerbangan.disaring}
+              </p>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-white p-4">
+              <h3 className="text-sm font-bold text-slate-800">Daftar pesawat sipil</h3>
+              {penerbangan.pesawat.length === 0 ? (
+                <p className="mt-1 text-xs text-slate-500">
+                  Tidak ada pesawat sipil pada respons terakhir.
+                </p>
+              ) : (
+                <ul className="mt-2 max-h-56 divide-y divide-slate-100 overflow-auto">
+                  {penerbangan.pesawat.slice(0, 20).map((p) => (
+                    <li key={p.hex} className="py-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-sm font-semibold text-slate-800">
+                          {p.callsign ?? p.hex.toUpperCase()}
+                        </span>
+                        <span className="shrink-0 text-[11px] text-slate-400">
+                          {formatAngka(p.alt_ft, "ft")} · {formatAngka(p.kecepatan_kt, "kt")}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        {p.lat.toFixed(3)}, {p.lon.toFixed(3)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+
+          <Keterbatasan daftar={penerbangan.keterbatasan} />
+        </>
+      )}
+
+      {/* Penanda jujur: lapisan kapal (AIS) belum aktif. */}
+      <div className="mt-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3">
+        <p className="text-sm font-semibold text-slate-700">kapal: belum aktif</p>
+        <p className="mt-0.5 text-xs text-slate-500">
+          Lapisan lalu lintas kapal (AIS) belum aktif; menunggu kunci AISStream.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Tampilan murni (dapat diuji tanpa jaringan)                          */
 /* ------------------------------------------------------------------ */
 
 export function KonteksSituasiView({
   bahaya,
   ringkasan,
+  penerbangan = null,
   galat = [],
 }: {
   bahaya: KonteksBahaya | null;
   ringkasan: KonteksRingkasan | null;
+  penerbangan?: KonteksPenerbangan | null;
   galat?: string[];
 }) {
   const butir = bahaya?.butir ?? [];
@@ -463,6 +562,9 @@ export function KonteksSituasiView({
         </section>
       )}
 
+      {/* ---- Blok 3: lapisan penerbangan sipil + penanda kapal ---- */}
+      <LapisanPenerbangan penerbangan={penerbangan} />
+
       {!bahaya && !ringkasan && galat.length === 0 && (
         <p className="text-sm text-slate-500">Memuat konteks situasi…</p>
       )}
@@ -483,6 +585,7 @@ async function ambilJson<T>(jalur: string): Promise<T> {
 export default function KonteksSituasi() {
   const [bahaya, setBahaya] = useState<KonteksBahaya | null>(null);
   const [ringkasan, setRingkasan] = useState<KonteksRingkasan | null>(null);
+  const [penerbangan, setPenerbangan] = useState<KonteksPenerbangan | null>(null);
   const [galat, setGalat] = useState<string[]>([]);
   const [memuat, setMemuat] = useState(true);
 
@@ -491,14 +594,17 @@ export default function KonteksSituasi() {
     Promise.allSettled([
       ambilJson<KonteksBahaya>("/api/konteks/bahaya"),
       ambilJson<KonteksRingkasan>("/api/konteks/ringkasan"),
+      ambilJson<KonteksPenerbangan>("/api/konteks/penerbangan"),
     ])
-      .then(([b, r]) => {
+      .then(([b, r, p]) => {
         if (batal) return;
         const pesan: string[] = [];
         if (b.status === "fulfilled") setBahaya(b.value);
         else pesan.push(`bahaya: ${b.reason instanceof Error ? b.reason.message : String(b.reason)}`);
         if (r.status === "fulfilled") setRingkasan(r.value);
         else pesan.push(`ringkasan: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`);
+        if (p.status === "fulfilled") setPenerbangan(p.value);
+        else pesan.push(`penerbangan: ${p.reason instanceof Error ? p.reason.message : String(p.reason)}`);
         setGalat(pesan);
       })
       .finally(() => {
@@ -509,9 +615,16 @@ export default function KonteksSituasi() {
     };
   }, []);
 
-  if (memuat && !bahaya && !ringkasan) {
+  if (memuat && !bahaya && !ringkasan && !penerbangan) {
     return <p className="text-sm text-slate-500">Memuat konteks situasi…</p>;
   }
 
-  return <KonteksSituasiView bahaya={bahaya} ringkasan={ringkasan} galat={galat} />;
+  return (
+    <KonteksSituasiView
+      bahaya={bahaya}
+      ringkasan={ringkasan}
+      penerbangan={penerbangan}
+      galat={galat}
+    />
+  );
 }

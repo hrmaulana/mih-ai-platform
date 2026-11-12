@@ -4,8 +4,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import {
   KonteksSituasiView,
+  LapisanPenerbangan,
   type KonteksBahaya,
   type KonteksRingkasan,
+  type KonteksPenerbangan,
 } from "../src/pages/KonteksSituasi";
 
 /**
@@ -121,5 +123,61 @@ describe("KonteksSituasiView (S3 konteks situasi)", () => {
     // Panjang potongan yang ditampilkan memenuhi ambang >= 8 karakter.
     expect(SHA256.slice(0, 16).length).toBeGreaterThanOrEqual(8);
     expect(html).toContain(SHA256.slice(0, 16));
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* S5 — lapisan penerbangan sipil + penanda kapal belum aktif          */
+/* ------------------------------------------------------------------ */
+
+const penerbangan: KonteksPenerbangan = {
+  sumber: "ADS-B komunitas (adsb.lol) — penerbangan sipil",
+  diambil_pada: "2026-11-12T05:09:00.000Z",
+  jumlah: 1,
+  disaring: 1,
+  pesawat: [
+    {
+      hex: "8a0001",
+      callsign: "GIA123",
+      lat: -6.1,
+      lon: 106.9,
+      alt_ft: 35000,
+      kecepatan_kt: 450.5,
+    },
+  ],
+  keterbatasan: [
+    "saringan sipil: 1 pesawat militer/state dibuang",
+    "cakupan penerima sukarela, bukan sensor resmi",
+    "penyaringan tidak sempurna",
+  ],
+};
+
+describe("LapisanPenerbangan (S5 penerbangan sipil)", () => {
+  it("1. lapisan penerbangan: jumlah, disaring, dan daftar pesawat dirender", () => {
+    const html = render(<LapisanPenerbangan penerbangan={penerbangan} />);
+    expect(html).toContain("Penerbangan sipil");
+    expect(html).toContain("GIA123");
+    expect(html).toContain("disaring (militer/state): 1");
+    expect(html).toContain("2026-11-12T05:09:00.000Z");
+    // Keterbatasan wajib dari API ikut tampil.
+    expect(html).toContain("cakupan penerima sukarela, bukan sensor resmi");
+    expect(html).toContain("penyaringan tidak sempurna");
+  });
+
+  it("2. penanda 'kapal: belum aktif' tampil (tanpa data penerbangan sekalipun)", () => {
+    const lengkap = render(<LapisanPenerbangan penerbangan={penerbangan} />);
+    expect(lengkap).toContain("kapal: belum aktif");
+    expect(lengkap.toLowerCase()).toContain("aisstream");
+
+    // Halaman tetap menampilkan penanda saat data penerbangan belum ada.
+    const kosong = render(<LapisanPenerbangan penerbangan={null} />);
+    expect(kosong).toContain("kapal: belum aktif");
+
+    // Melalui view halaman (prop penerbangan opsional).
+    const halaman = render(
+      <KonteksSituasiView bahaya={bahaya} ringkasan={ringkasan} penerbangan={penerbangan} />,
+    );
+    expect(halaman).toContain("kapal: belum aktif");
+    expect(halaman).toContain("Penerbangan sipil");
   });
 });
