@@ -15,6 +15,8 @@ import { ambilBahaya as ambilBahayaBawaan, type ButirBahaya, type HasilBahaya } 
 
 export interface RingkasanKonteks {
   dihitung_pada: string; // ISO 8601
+  sumber: string;        // provenance: label sumber (dari S1)
+  diambil_pada: string;  // provenance: waktu data sumber diambil (dari S1)
   gempa_m5_24jam: number; // gempa M>=5 dalam 24 jam terakhir
   peringatan_aktif: number; // jumlah peringatan cuaca aktif
   terbaru: { wilayah: string; keterangan: string; waktu: string } | null;
@@ -88,6 +90,8 @@ export function createHitungRingkasan(opsi: OpsiHitung = {}) {
     if (tersimpan) {
       return {
         dihitung_pada,
+        sumber: hasil.sumber,
+        diambil_pada: hasil.diambil_pada,
         ...angka,
         keterbatasan,
         bukti: { skema: tersimpan.skema, sha256: tersimpan.sha256 },
@@ -112,6 +116,8 @@ export function createHitungRingkasan(opsi: OpsiHitung = {}) {
 
     return {
       dihitung_pada,
+      sumber: hasil.sumber,
+      diambil_pada: hasil.diambil_pada,
       ...angka,
       keterbatasan,
       bukti: { skema: tersegel.skema, sha256: tersegel.sha256 },
