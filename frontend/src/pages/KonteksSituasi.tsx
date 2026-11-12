@@ -64,6 +64,30 @@ export interface KonteksPenerbangan {
   keterbatasan: string[];
 }
 
+/* S6 — digest berambang + tombol manual. Antarmuka persis dokumen slice. */
+export interface ButirDigest {
+  jenis: string;
+  judul: string;
+  ringkasan: string | null;
+  sumber: string;
+  waktu: string;
+}
+
+export interface KonteksDigest {
+  dibuat_pada: string;
+  ambang_terpenuhi: boolean;
+  alasan_ambang: string[];
+  butir: ButirDigest[];
+  keterbatasan: string[];
+  bukti: { skema: string; sha256: string };
+}
+
+export interface HasilKirimDigest {
+  terkirim: boolean;
+  kanal: string;
+  alasan: string;
+}
+
 /* ------------------------------------------------------------------ */
 /* Label provenance: "sumber · waktu ambil"                            */
 /* ------------------------------------------------------------------ */
@@ -388,6 +412,118 @@ export function LapisanPenerbangan({ penerbangan }: { penerbangan: KonteksPenerb
 }
 
 /* ------------------------------------------------------------------ */
+/* S6 — lapisan digest berambang + tombol "Susun sekarang"              */
+/* ------------------------------------------------------------------ */
+
+export function LapisanDigest({
+  digest,
+  kirim = null,
+  mengirim = false,
+  onKirim,
+}: {
+  digest: KonteksDigest | null;
+  kirim?: HasilKirimDigest | null;
+  mengirim?: boolean;
+  onKirim?: () => void;
+}) {
+  return (
+    <section className="mt-8">
+      <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900">Digest situasi</h2>
+          {digest && <Provenans sumber="digest konteks" waktu={digest.dibuat_pada} labelWaktu="disusun pada" />}
+        </div>
+        <button
+          type="button"
+          onClick={onKirim}
+          disabled={mengirim}
+          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+        >
+          {mengirim ? "Menyusun…" : "Susun sekarang"}
+        </button>
+      </div>
+
+      {!digest ? (
+        <p className="text-sm text-slate-500">Digest belum disusun.</p>
+      ) : (
+        <>
+          <div
+            className={`rounded-lg border p-3 ${
+              digest.ambang_terpenuhi
+                ? "border-amber-200 bg-amber-50"
+                : "border-slate-200 bg-slate-50"
+            }`}
+          >
+            <p className="text-sm font-bold text-slate-800">
+              {digest.ambang_terpenuhi
+                ? "Ambang terpenuhi — digest dikirim ke kanal pelaporan MIH"
+                : "Di bawah ambang — digest tidak dikirim"}
+            </p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-slate-600">
+              {digest.alasan_ambang.map((a, i) => (
+                <li key={i}>{a}</li>
+              ))}
+            </ul>
+          </div>
+
+          {digest.butir.length === 0 ? (
+            <p className="mt-3 text-xs text-slate-500">
+              Tidak ada butir digest pada siklus ini.
+            </p>
+          ) : (
+            <ul className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+              {digest.butir.map((b, i) => (
+                <li key={i} className="p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-slate-800">{b.judul}</span>
+                    <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                      {b.jenis}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    {b.ringkasan ?? "ringkasan belum tersedia (LLM tidak menjawab)"}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">
+                    sumber: {b.sumber} · <time dateTime={b.waktu}>{b.waktu}</time>
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <Keterbatasan daftar={digest.keterbatasan} />
+
+          <div className="mt-3 rounded-lg border border-slate-200 bg-white p-4">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">bukti</p>
+            <p className="mt-1 text-xs text-slate-600">
+              skema: <span className="font-mono">{digest.bukti.skema}</span>
+            </p>
+            <p className="mt-0.5 text-xs text-slate-600">
+              bukti.sha256:{" "}
+              <span className="font-mono" title={digest.bukti.sha256}>
+                {digest.bukti.sha256.slice(0, 16)}…
+              </span>
+            </p>
+          </div>
+
+          {kirim && (
+            <p
+              className={`mt-2 text-xs font-semibold ${
+                kirim.terkirim ? "text-emerald-700" : "text-slate-600"
+              }`}
+            >
+              {kirim.terkirim
+                ? `terkirim ke ${kirim.kanal}`
+                : `tidak terkirim: ${kirim.alasan}`}
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Tampilan murni (dapat diuji tanpa jaringan)                          */
 /* ------------------------------------------------------------------ */
 
@@ -395,11 +531,19 @@ export function KonteksSituasiView({
   bahaya,
   ringkasan,
   penerbangan = null,
+  digest = null,
+  hasilKirim = null,
+  mengirimDigest = false,
+  onKirimDigest,
   galat = [],
 }: {
   bahaya: KonteksBahaya | null;
   ringkasan: KonteksRingkasan | null;
   penerbangan?: KonteksPenerbangan | null;
+  digest?: KonteksDigest | null;
+  hasilKirim?: HasilKirimDigest | null;
+  mengirimDigest?: boolean;
+  onKirimDigest?: () => void;
   galat?: string[];
 }) {
   const butir = bahaya?.butir ?? [];
@@ -565,6 +709,14 @@ export function KonteksSituasiView({
       {/* ---- Blok 3: lapisan penerbangan sipil + penanda kapal ---- */}
       <LapisanPenerbangan penerbangan={penerbangan} />
 
+      {/* ---- Blok 4: digest berambang + tombol manual ---- */}
+      <LapisanDigest
+        digest={digest}
+        kirim={hasilKirim}
+        mengirim={mengirimDigest}
+        onKirim={onKirimDigest}
+      />
+
       {!bahaya && !ringkasan && galat.length === 0 && (
         <p className="text-sm text-slate-500">Memuat konteks situasi…</p>
       )}
@@ -586,6 +738,9 @@ export default function KonteksSituasi() {
   const [bahaya, setBahaya] = useState<KonteksBahaya | null>(null);
   const [ringkasan, setRingkasan] = useState<KonteksRingkasan | null>(null);
   const [penerbangan, setPenerbangan] = useState<KonteksPenerbangan | null>(null);
+  const [digest, setDigest] = useState<KonteksDigest | null>(null);
+  const [hasilKirim, setHasilKirim] = useState<HasilKirimDigest | null>(null);
+  const [mengirimDigest, setMengirimDigest] = useState(false);
   const [galat, setGalat] = useState<string[]>([]);
   const [memuat, setMemuat] = useState(true);
 
@@ -595,8 +750,9 @@ export default function KonteksSituasi() {
       ambilJson<KonteksBahaya>("/api/konteks/bahaya"),
       ambilJson<KonteksRingkasan>("/api/konteks/ringkasan"),
       ambilJson<KonteksPenerbangan>("/api/konteks/penerbangan"),
+      ambilJson<KonteksDigest>("/api/konteks/digest"),
     ])
-      .then(([b, r, p]) => {
+      .then(([b, r, p, d]) => {
         if (batal) return;
         const pesan: string[] = [];
         if (b.status === "fulfilled") setBahaya(b.value);
@@ -605,6 +761,8 @@ export default function KonteksSituasi() {
         else pesan.push(`ringkasan: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`);
         if (p.status === "fulfilled") setPenerbangan(p.value);
         else pesan.push(`penerbangan: ${p.reason instanceof Error ? p.reason.message : String(p.reason)}`);
+        if (d.status === "fulfilled") setDigest(d.value);
+        else pesan.push(`digest: ${d.reason instanceof Error ? d.reason.message : String(d.reason)}`);
         setGalat(pesan);
       })
       .finally(() => {
@@ -615,6 +773,28 @@ export default function KonteksSituasi() {
     };
   }, []);
 
+  /** Tombol manual: POST /api/konteks/digest/kirim → susun + kirim bila ambang terpenuhi. */
+  async function kirimDigestSekarang() {
+    setMengirimDigest(true);
+    try {
+      const res = await fetch("/api/konteks/digest/kirim", {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body = (await res.json()) as { hasil: KonteksDigest; kirim: HasilKirimDigest };
+      setDigest(body.hasil);
+      setHasilKirim(body.kirim);
+    } catch (err) {
+      setGalat((lama) => [
+        ...lama,
+        `kirim digest: ${err instanceof Error ? err.message : String(err)}`,
+      ]);
+    } finally {
+      setMengirimDigest(false);
+    }
+  }
+
   if (memuat && !bahaya && !ringkasan && !penerbangan) {
     return <p className="text-sm text-slate-500">Memuat konteks situasi…</p>;
   }
@@ -624,6 +804,10 @@ export default function KonteksSituasi() {
       bahaya={bahaya}
       ringkasan={ringkasan}
       penerbangan={penerbangan}
+      digest={digest}
+      hasilKirim={hasilKirim}
+      mengirimDigest={mengirimDigest}
+      onKirimDigest={kirimDigestSekarang}
       galat={galat}
     />
   );

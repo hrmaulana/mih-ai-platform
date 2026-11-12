@@ -5,9 +5,11 @@ import { MemoryRouter } from "react-router-dom";
 import {
   KonteksSituasiView,
   LapisanPenerbangan,
+  LapisanDigest,
   type KonteksBahaya,
   type KonteksRingkasan,
   type KonteksPenerbangan,
+  type KonteksDigest,
 } from "../src/pages/KonteksSituasi";
 
 /**
@@ -179,5 +181,79 @@ describe("LapisanPenerbangan (S5 penerbangan sipil)", () => {
     );
     expect(halaman).toContain("kapal: belum aktif");
     expect(halaman).toContain("Penerbangan sipil");
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* S6 — digest berambang + tombol manual                                */
+/* ------------------------------------------------------------------ */
+
+const digestTerpenuhi: KonteksDigest = {
+  dibuat_pada: "2026-11-12T05:10:00.000Z",
+  ambang_terpenuhi: true,
+  alasan_ambang: ["gempa M>=5: 1 butir dalam 24 jam", "lonjakan berita (>=5/24 jam): 5 artikel topik bahaya"],
+  butir: [
+    {
+      jenis: "gempa",
+      judul: "Gempa M5.6 — Barat Daya Sumur, Banten",
+      ringkasan: "Gempa dangkal magnitudo 5,6 tercatat di barat daya Sumur.",
+      sumber: "BMKG — gempa terkini & peringatan cuaca",
+      waktu: "2026-11-12T04:55:00.000Z",
+    },
+  ],
+  keterbatasan: ["hanya 5 butir terbaru yang disertakan & diringkas LLM"],
+  bukti: { skema: "ar.evidence/1", sha256: SHA256 },
+};
+
+describe("LapisanDigest (S6 digest berambang)", () => {
+  it("1. ambang terpenuhi: status, butir+ringkasan, bukti, tombol 'Susun sekarang' dirender", () => {
+    const html = render(<LapisanDigest digest={digestTerpenuhi} />);
+    expect(html).toContain("Digest situasi");
+    expect(html).toContain("Ambang terpenuhi");
+    expect(html).toContain("Gempa M5.6");
+    expect(html).toContain("Gempa dangkal magnitudo 5,6");
+    expect(html).toContain("ar.evidence/1");
+    expect(html).toContain(SHA256.slice(0, 16));
+    expect(html).toContain("Susun sekarang");
+  });
+
+  it("2. di bawah ambang: 'tidak dikirim' + tanpa butir; ringkasan kosong ditandai jujur", () => {
+    const bawah: KonteksDigest = {
+      ...digestTerpenuhi,
+      ambang_terpenuhi: false,
+      butir: [
+        {
+          jenis: "gempa",
+          judul: "Gempa M4.1 — X",
+          ringkasan: null,
+          sumber: "BMKG",
+          waktu: "2026-11-12T04:00:00.000Z",
+        },
+      ],
+    };
+    const html = render(<LapisanDigest digest={bawah} kirim={null} />);
+    expect(html).toContain("Di bawah ambang — digest tidak dikirim");
+    expect(html).toContain("ringkasan belum tersedia");
+
+    const kosong = render(<LapisanDigest digest={{ ...bawah, butir: [] }} />);
+    expect(kosong).toContain("Tidak ada butir digest pada siklus ini");
+  });
+
+  it("3. hasil kirim manual ditampilkan apa adanya (terkirim / tidak)", () => {
+    const terkirim = render(
+      <LapisanDigest
+        digest={digestTerpenuhi}
+        kirim={{ terkirim: true, kanal: "https://kanal-pelaporan-mih.example/digest", alasan: "terkirim" }}
+      />,
+    );
+    expect(terkirim).toContain("terkirim ke https://kanal-pelaporan-mih.example/digest");
+
+    const gagal = render(
+      <LapisanDigest
+        digest={digestTerpenuhi}
+        kirim={{ terkirim: false, kanal: "", alasan: "ambang tidak terpenuhi — digest tidak dikirim" }}
+      />,
+    );
+    expect(gagal).toContain("tidak terkirim: ambang tidak terpenuhi");
   });
 });

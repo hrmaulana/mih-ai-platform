@@ -37,6 +37,12 @@ export const config = {
   vectorK: Number(process.env.VECTOR_K ?? 8),
   chatHistoryTurns: Number(process.env.CHAT_HISTORY_TURNS ?? 8),
   ragWebhookUrl: process.env.N8N_RAG_WEBHOOK_URL ?? "",
+  // S6 Konteks Situasi — kanal pelaporan MIH (webhook, mis. n8n → Telegram MIH)
+  // & cron digest harian berambang. Kosong = kanal belum dikonfigurasi
+  // (digest tetap tersusun, tetapi TIDAK diklaim terkirim).
+  digestWebhookUrl: process.env.KONTEKS_DIGEST_WEBHOOK_URL ?? "",
+  digestCronAktif: (process.env.KONTEKS_DIGEST_CRON ?? "false") === "true",
+  digestJam: Number(process.env.KONTEKS_DIGEST_JAM ?? 7),
   // Retrieval hibrida (vektor + leksikal, digabung RRF lalu diperingkat ulang).
   ragHybrid: (process.env.RAG_HYBRID ?? "true") !== "false",
   // Ekspansi kueri: beberapa varian kueri di-embed lalu digabung (RRF).

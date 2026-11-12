@@ -16,6 +16,8 @@ import {
   type AmbilBahayaFn,
   type AmbilBeritaFn,
   type HitungRingkasanFn,
+  type KirimDigestFn,
+  type SusunDigestFn,
 } from "./routes/konteks";
 import type { LoginRateLimitOptions } from "./lib/loginRateLimit";
 
@@ -25,6 +27,8 @@ export function createApp(
     ambilBahaya?: AmbilBahayaFn;
     hitungRingkasan?: HitungRingkasanFn;
     ambilBerita?: AmbilBeritaFn;
+    susunDigest?: SusunDigestFn;
+    kirimDigest?: KirimDigestFn;
   } = {},
 ) {
   const app = express();
@@ -39,7 +43,17 @@ export function createApp(
   app.use("/api", earlyWarningRoutes);
   app.use("/api", pantauBeritaRoutes);
   app.use("/api", feedbackRoutes);
-  app.use("/api", createKonteksRoutes(opts.ambilBahaya, opts.hitungRingkasan, opts.ambilBerita));
+  app.use(
+    "/api",
+    createKonteksRoutes(
+      opts.ambilBahaya,
+      opts.hitungRingkasan,
+      opts.ambilBerita,
+      undefined,
+      opts.susunDigest,
+      opts.kirimDigest,
+    ),
+  );
   app.use("/api/admin", adminRoutes);
   app.use("/api/admin", metricsRoutes);
   app.get("/health", (_req, res) => res.json({ ok: true }));
