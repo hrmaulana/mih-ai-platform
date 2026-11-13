@@ -319,3 +319,38 @@ test("7. reader tanpa penembus paywall: respons diblokir → pakai ringkasan fee
   expect(dipanggil.every((u) => u.includes("media-uji.example"))).toBe(true);
   expect(ket).toContain("di luar daftar feed terkurasi");
 });
+
+// --- 8 (S8) -----------------------------------------------------------------
+/**
+ * Daftar kanal resmi yang **berbukti hidup** pada uji jaringan nyata 2026-11-13
+ * (lihat catatan_verifikasi & dikeluarkan di feed.json). Uji ini MENGUNCI daftar
+ * supaya feed yang mati tidak masuk lagi diam-diam; keaktifan sesungguhnya
+ * diperiksa di berkas terpisah `tests/konteks-jaringan-nyata.test.ts`
+ * (dijalankan hanya bila KONTEKS_UJI_JARINGAN=1, tidak memblokir CI).
+ */
+const KANAL_RESMI_TERVERIFIKASI = new Set([
+  "https://setkab.go.id/category/berita/feed/",
+  "https://www.kemhan.go.id/feed/",
+  "https://www.bulog.co.id/feed/",
+]);
+
+const HOST_KANAL_MATI = ["bmkg.go.id/berita", "menlhk.go.id", "bnpb.go.id", "komdigi.go.id"];
+
+test("8. kanal resmi hanya yang terbukti hidup; feed mati BMKG/KLHK/BNPB/Komdigi tidak kembali", () => {
+  const bawa = daftarFeed();
+  const resmi = bawa.filter((f) => f.kategori === "kanal_resmi");
+  const media = bawa.filter((f) => f.kategori === "media");
+
+  expect(media.length).toBe(10); // seluruh entri media terbukti 200 dengan badan XML
+  expect(resmi.length).toBeGreaterThan(0);
+  // Hanya feed yang terbukti 200 application/rss+xml dengan <item> yang boleh ada.
+  for (const f of resmi) {
+    expect(KANAL_RESMI_TERVERIFIKASI.has(f.url)).toBe(true);
+  }
+  // Kanal resmi tidak boleh memakai halaman web biasa (bukan feed).
+  expect(resmi.every((f) => !f.url.includes("/berita/?"))).toBe(true);
+
+  // Host yang terbukti mati tidak boleh muncul sebagai sumber.
+  const semua = JSON.stringify(bawa);
+  for (const host of HOST_KANAL_MATI) expect(semua).not.toContain(host);
+});

@@ -1,7 +1,13 @@
 {
-  "keterangan": "Daftar feed news wire Konteks Situasi (S4). Ini DATA, bukan kode: menambah/mengubah/menghapus baris di sini mengubah sumber berita tanpa menyentuh kode. Kategori: 'kanal_resmi' = kanal resmi pemerintah/lembaga negara, 'media' = media massa.",
-  "catatan_verifikasi": "Diperiksa dari host MIH pada 2026-11-12: seluruh entri 'media' menjawab 200 dengan badan XML. Untuk 'kanal_resmi', hanya Setkab yang menjawab 200 XML dari host ini; BMKG/KLHK/BNPB/Komdigi belum menyajikan RSS publik yang dapat dijangkau (dinding bot/endpoint bergeser) sehingga pada runtime feed itu akan muncul di 'keterbatasan' dan butirnya kosong — koreksi daftar ini memang dijadwalkan di S7.",
-  "diperbarui": "2026-11-12",
+  "keterangan": "Daftar feed news wire Konteks Situasi (S4, dibenahi S8). Ini DATA, bukan kode: menambah/mengubah/menghapus baris di sini mengubah sumber berita tanpa menyentuh kode. Kategori: 'kanal_resmi' = kanal resmi pemerintah/lembaga negara, 'media' = media massa.",
+  "catatan_verifikasi": "Diverifikasi ulang dari host MIH pada 2026-11-13 (lewat proxy bappenas), memakai HTTP nyata dengan pengalihan diikuti. Hasil: 10/10 entri 'media' menjawab 200 dengan badan XML. Untuk 'kanal_resmi', 4 dari 5 entri lama DIKELUARKAN karena terbukti tidak dapat dipakai: BMKG (Berita) menjawab 200 text/html — halaman web, bukan feed RSS/Atom sehingga parser minimal tidak menghasilkan butir; KLHK gagal TLS (sertifikat kedaluwarsa); BNPB 403; Komdigi 403. Penggantinya diuji satu per satu dan hanya yang menjawab 200 application/rss+xml dengan <item> yang dipertahankan: Setkab (dipertahankan), Kementerian Pertahanan, dan Perum BULOG. Pada runtime, feed resmi yang tetap mati akan muncul di 'keterbatasan' — daftar ini tidak boleh memuat feed yang belum terbukti hidup.",
+  "diperbarui": "2026-11-13",
+  "dikeluarkan": [
+    { "nama": "BMKG (Berita)", "url": "https://www.bmkg.go.id/berita/?tag=gempa", "kode_http": "200 (text/html, bukan feed)", "alasan": "halaman web, bukan RSS/Atom — parser minimal tidak menghasilkan butir", "digantikan_oleh": "Kementerian Pertahanan (Berita)" },
+    { "nama": "KLHK (Berita)", "url": "https://www.menlhk.go.id/rss", "kode_http": "gagal TLS: certificate has expired", "alasan": "sertifikat TLS host kedaluwarsa — tidak dapat dijangkau aman", "digantikan_oleh": "Perum BULOG (Siaran Pers)" },
+    { "nama": "BNPB (Berita)", "url": "https://bnpb.go.id/feed/", "kode_http": "403", "alasan": "dinding bot menolak permintaan dari host ini", "digantikan_oleh": null },
+    { "nama": "Komdigi (Berita)", "url": "https://www.komdigi.go.id/feed/", "kode_http": "403", "alasan": "dinding bot menolak permintaan dari host ini", "digantikan_oleh": null }
+  ],
   "feed": [
     { "nama": "Antara News (Terkini)", "url": "https://www.antaranews.com/rss/terkini", "kategori": "media" },
     { "nama": "Antara News (Ekonomi)", "url": "https://www.antaranews.com/rss/ekonomi", "kategori": "media" },
@@ -14,9 +20,7 @@
     { "nama": "Liputan6 (News)", "url": "https://feed.liputan6.com/rss/news", "kategori": "media" },
     { "nama": "JPNN", "url": "https://www.jpnn.com/index.php?mib=rss", "kategori": "media" },
     { "nama": "Setkab (Berita)", "url": "https://setkab.go.id/category/berita/feed/", "kategori": "kanal_resmi" },
-    { "nama": "BMKG (Berita)", "url": "https://www.bmkg.go.id/berita/?tag=gempa", "kategori": "kanal_resmi" },
-    { "nama": "KLHK (Berita)", "url": "https://www.menlhk.go.id/rss", "kategori": "kanal_resmi" },
-    { "nama": "BNPB (Berita)", "url": "https://bnpb.go.id/feed/", "kategori": "kanal_resmi" },
-    { "nama": "Komdigi (Berita)", "url": "https://www.komdigi.go.id/feed/", "kategori": "kanal_resmi" }
+    { "nama": "Kementerian Pertahanan (Berita)", "url": "https://www.kemhan.go.id/feed/", "kategori": "kanal_resmi" },
+    { "nama": "Perum BULOG (Siaran Pers)", "url": "https://www.bulog.co.id/feed/", "kategori": "kanal_resmi" }
   ]
 }

@@ -4,6 +4,10 @@
  * Yang dikerjakan modul ini:
  *  - membaca **daftar feed terkurasi** dari berkas data (`feed.json`, DATA bukan kode)
  *    dengan kategori `kanal_resmi` (kanal resmi pemerintah) dipisah dari `media`;
+ *    daftar ini **hanya boleh memuat feed yang terbukti hidup** (HTTP 200 dengan
+ *    butir) — feed yang mati dikeluarkan & dicatat di `feed.json`, dan keaktifan
+ *    nyatanya diperiksa `tests/konteks-jaringan-nyata.test.ts` (dijalankan
+ *    terpisah lewat `KONTEKS_UJI_JARINGAN=1`, tidak memblokir CI);
  *  - **parser RSS 2.0 & Atom minimal buatan sendiri** (tanpa dependensi baru) —
  *    karena itu kemampuannya terbatas dan batasannya **selalu** masuk `keterbatasan`;
  *  - **dedup lintas feed** memakai id stabil (guid/id/link ternormalisasi) + judul

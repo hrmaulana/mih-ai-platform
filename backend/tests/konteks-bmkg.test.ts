@@ -5,6 +5,7 @@
  * jaringan nyata. Setiap tes memakai folder cache sementara sendiri.
  */
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,9 +15,18 @@ import { bacaCache, bersihkanKedaluwarsa, tulisCache } from "../src/konteks/cach
 import {
   createSumberBahaya,
   KUNCI_CACHE_BAHAYA,
+  URL_CUACA_XML_MATI,
   type HasilBahaya,
 } from "../src/konteks/sumber/bmkg";
 import { createKonteksRoutes } from "../src/routes/konteks";
+
+/** Fixture ASLI (dipotong) — lihat berkas di tests/fixtures/. */
+const FIX = (nama: string) =>
+  readFileSync(new URL(`./fixtures/${nama}`, import.meta.url), "utf8");
+
+const FIX_NOWCASTING_INDEX = FIX("bmkg-nowcasting-index-asli.html");
+const FIX_NOWCASTING_ACEH = FIX("bmkg-nowcasting-aceh-asli.html");
+const FIX_DIGITALFORECAST_BERANDA = FIX("bmkg-digitalforecast-beranda-asli.html");
 
 // ---------------------------------------------------------------------------
 // Fixture BMKG (bentuk asli: autogempa.json / gempaterkini.json / DigitalForecast XML)
@@ -85,6 +95,9 @@ const balasanSukses = (url: string): BalasanPalsu => {
   if (url.includes("autogempa")) return { json: GEMPA_AUTO };
   if (url.includes("gempaterkini")) return { json: GEMPA_TERKINI };
   if (url.includes("DigitalForecast")) return { text: CUACA_XML };
+  // Sumber peringatan cuaca hidup (S8): halaman Nowcasting.
+  if (url.endsWith("/curah-hujan/nowcasting")) return { text: FIX_NOWCASTING_INDEX };
+  if (url.endsWith("/curah-hujan/nowcasting/11")) return { text: FIX_NOWCASTING_ACEH };
   return { ok: false, status: 404 };
 };
 
@@ -120,7 +133,7 @@ test("2. normalisasi peringatan cuaca: jenis = peringatan_cuaca, wilayah terisi"
   const { fn } = fetchPalsu((url) =>
     url.includes("DigitalForecast") ? { text: CUACA_XML } : { ok: false, status: 500 },
   );
-  const sumber = createSumberBahaya({ fetchImpl: fn });
+  const sumber = createSumberBahaya({ fetchImpl: fn, urlCuaca: URL_CUACA_XML_MATI });
 
   const hasil = await sumber.ambilBahaya({ paksaSegar: true });
 
@@ -213,4 +226,77 @@ test("6. paksaSegar: memaksa pengambilan ulang meski cache masih segar", async (
 
   expect(dipanggil.length).toBeGreaterThan(jumlahSetelahPertama);
   expect(hasil.butir.length).toBeGreaterThan(0);
+});
+
+// --- 7 (S8) ----------------------------------------------------------------
+test("7. XML DigitalForecast bergeser (atribut area hanya id): wilayah jatuh ke id, butir tetap terbaca", async () => {
+  // Bentuk XML yang "namanya bergeser": `<area>` tanpa atribut description dan
+  // `<value>` tanpa unit — parser tidak boleh menghasilkan butir kosong.
+  const xmlBergeser =
+    `<forecast><area id="501292">` +
+    `<parameter id="warning"><timerange datetime="2026-11-12T09:00:00+07:00">` +
+    `<value>Hujan sedang hingga lebat disertai angin kencang</value>` +
+    `</timerange></parameter></area></forecast>`;
+  const { fn } = fetchPalsu((url) =>
+    url.includes("DigitalForecast") ? { text: xmlBergeser } : { ok: false, status: 404 },
+  );
+  const sumber = createSumberBahaya({ fetchImpl: fn, urlCuaca: URL_CUACA_XML_MATI });
+
+  const hasil = await sumber.ambilBahaya({ paksaSegar: true });
+
+  const cuaca = hasil.butir.filter((b) => b.jenis === "peringatan_cuaca");
+  expect(cuaca.length).toBe(1);
+  expect(cuaca[0]!.wilayah).toBe("501292"); // jatuh ke id area
+  expect(cuaca[0]!.keterangan).toContain("angin kencang");
+  expect(Number.isFinite(Date.parse(cuaca[0]!.waktu))).toBe(true);
+});
+
+// --- 8 (S8) ----------------------------------------------------------------
+test("8. halaman Nowcasting ASLI (fixture): peringatan cuaca terbaca dari __NUXT_DATA__", async () => {
+  const { fn } = fetchPalsu(balasanSukses);
+  const sumber = createSumberBahaya({ fetchImpl: fn });
+
+  const hasil = await sumber.ambilBahaya({ paksaSegar: true });
+
+  const cuaca = hasil.butir.filter((b) => b.jenis === "peringatan_cuaca");
+  // Fixture indeks asli memuat 18 provinsi dengan peringatan dini aktif.
+  expect(cuaca.length).toBe(18);
+
+  // Halaman detail provinsi (Aceh) memberi keterangan panjang yang memuat
+  // isyarat ekstrem — bukan sekadar headline.
+  const aceh = cuaca.find((b) => b.wilayah === "Aceh");
+  expect(aceh).toBeDefined();
+  expect(aceh!.keterangan).toContain("lebat");
+  expect(aceh!.keterangan).toContain("kencang");
+  expect(aceh!.keterangan.length).toBeGreaterThan(100);
+  expect(Number.isFinite(Date.parse(aceh!.waktu))).toBe(true);
+
+  // Setiap butir punya wilayah & keterangan; id unik.
+  for (const b of cuaca) {
+    expect(b.wilayah.length).toBeGreaterThan(0);
+    expect(b.keterangan.length).toBeGreaterThan(0);
+  }
+  expect(new Set(cuaca.map((b) => b.id)).size).toBe(cuaca.length);
+
+  const ket = hasil.keterbatasan.join(" ");
+  expect(ket).not.toContain("tidak dapat diambil");
+  // 17 dari 18 halaman detail tidak punya fixture → dilaporkan jujur, bukan disembunyikan.
+  expect(ket).toContain("halaman detail provinsi gagal dibaca");
+
+  // Waktu zona: "2026-11-13T21:30:00" WIB → 14:30Z.
+  expect(aceh!.waktu).toContain("T14:30:00");
+});
+
+// --- 9 (S8) ----------------------------------------------------------------
+test("9. badan beranda HTML (target 301 endpoint XML yang mati) ditolak: keterbatasan terisi, tanpa butir palsu", async () => {
+  const { fn } = fetchPalsu((url) =>
+    url.includes("DigitalForecast") ? { text: FIX_DIGITALFORECAST_BERANDA } : { ok: false, status: 500 },
+  );
+  const sumber = createSumberBahaya({ fetchImpl: fn, urlCuaca: URL_CUACA_XML_MATI });
+
+  const hasil = await sumber.ambilBahaya({ paksaSegar: true });
+
+  expect(hasil.butir.filter((b) => b.jenis === "peringatan_cuaca")).toEqual([]);
+  const ket = hasil.keterbatasan.join(" ");
+  expect(ket).toContain("bukan berkas DigitalForecast XML maupun halaman Nowcasting BMKG");
 });
