@@ -29,6 +29,7 @@ import {
 import PortalLayanan from "./pages/portal/PortalLayanan";
 import PortalDashboard from "./pages/portal/PortalDashboard";
 import EarlyWarning from "./pages/portal/EarlyWarning";
+import KonteksSituasi from "./pages/KonteksSituasi";
 import RenstraPmp from "./pages/portal/RenstraPmp";
 const RenstraDigital = lazy(() => import("./pages/portal/RenstraDigital"));
 import { externalDashboards, portalImages } from "./data/portal";
@@ -105,6 +106,9 @@ function SiteHeader({ user, onLogout }: { user: User; onLogout: () => void }) {
           <NavLink to="/playground" className={navClass} onClick={closeMobile}>
             Playground
           </NavLink>
+          <NavLink to="/konteks-situasi" className={navClass} onClick={closeMobile}>
+            Konteks Situasi
+          </NavLink>
           <div className="group relative">
             <button className="text-[15px] font-bold text-slate-700 transition-colors hover:text-blue-900">
               Dokumen ▾
@@ -146,6 +150,7 @@ function SiteHeader({ user, onLogout }: { user: User; onLogout: () => void }) {
       {mobileOpen && (
         <nav className="border-t border-slate-100 bg-white lg:hidden">
           <Link to="/playground" className="block border-b border-slate-100 px-4 py-3 font-bold text-slate-800" onClick={closeMobile}>Playground</Link>
+          <Link to="/konteks-situasi" className="block border-b border-slate-100 px-4 py-3 font-bold text-slate-800" onClick={closeMobile}>Konteks Situasi</Link>
           <Link to="/documents" className="block border-b border-slate-100 px-4 py-3 font-bold text-slate-800" onClick={closeMobile}>Daftar Dokumen</Link>
           <Link to="/documents/relasi" className="block border-b border-slate-100 px-4 py-3 font-bold text-slate-800" onClick={closeMobile}>Relasi Dokumen</Link>
 
@@ -250,6 +255,7 @@ const portalRoutes = [
   <Route key="layanan-detail" path="/layanan/:jenis/:slug" element={<LayananRoute />} />,
   <Route key="layanan" path="/layanan/:jenis" element={<LayananRoute />} />,
   <Route key="early-warning" path="/dashboard/early-warning" element={<EarlyWarning />} />,
+  <Route key="konteks-situasi" path="/konteks-situasi" element={<KonteksSituasi />} />,
   <Route key="renstra-pmp" path="/renstra-pmp" element={<RenstraPmp />} />,
   <Route
     key="renstra-digital"

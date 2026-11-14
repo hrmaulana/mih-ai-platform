@@ -34,4 +34,11 @@ PMP Portal_files/
 .commandcode/
 *.tar.gz
 models/
+<<<<<<< HEAD
 node_modules
+=======
+backend/data/
+.env
+.env.prod
+.env.bak.*
+>>>>>>> feat/konteks-situasi

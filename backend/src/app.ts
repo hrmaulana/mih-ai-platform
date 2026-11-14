@@ -12,9 +12,26 @@ import earlyWarningRoutes from "./routes/early-warning";
 import pantauBeritaRoutes from "./routes/pantau-berita";
 import feedbackRoutes from "./routes/feedback";
 import layananRoutes, { layananAdminRouter } from "./routes/layanan";
+import {
+  createKonteksRoutes,
+  type AmbilBahayaFn,
+  type AmbilBeritaFn,
+  type HitungRingkasanFn,
+  type KirimDigestFn,
+  type SusunDigestFn,
+} from "./routes/konteks";
 import type { LoginRateLimitOptions } from "./lib/loginRateLimit";
 
-export function createApp(opts: { loginRateLimit?: LoginRateLimitOptions } = {}) {
+export function createApp(
+  opts: {
+    loginRateLimit?: LoginRateLimitOptions;
+    ambilBahaya?: AmbilBahayaFn;
+    hitungRingkasan?: HitungRingkasanFn;
+    ambilBerita?: AmbilBeritaFn;
+    susunDigest?: SusunDigestFn;
+    kirimDigest?: KirimDigestFn;
+  } = {},
+) {
   const app = express();
   app.use(express.json({ limit: "1mb" }));
   app.use(loadSession);
@@ -28,6 +45,17 @@ export function createApp(opts: { loginRateLimit?: LoginRateLimitOptions } = {})
   app.use("/api", pantauBeritaRoutes);
   app.use("/api", feedbackRoutes);
   app.use("/api", layananRoutes);
+  app.use(
+    "/api",
+    createKonteksRoutes(
+      opts.ambilBahaya,
+      opts.hitungRingkasan,
+      opts.ambilBerita,
+      undefined,
+      opts.susunDigest,
+      opts.kirimDigest,
+    ),
+  );
   app.use("/api/admin", adminRoutes);
   app.use("/api/admin", metricsRoutes);
   app.use("/api/admin", layananAdminRouter);
