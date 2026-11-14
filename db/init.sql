@@ -158,3 +158,132 @@ CREATE TABLE IF NOT EXISTS access_daily (
 );
 
 CREATE INDEX IF NOT EXISTS access_daily_tgl_idx ON access_daily (tanggal DESC);
+
+-- ==== disalin dari migrasi 015_konteks_evidence.sql (agar skema CI/dev sama) ====
+-- S2 Konteks Situasi — penyimpanan record ringkasan sebagai evidence.
+-- Tambah-saja: tidak mengubah/menyentuh tabel apa pun yang sudah ada
+-- (tidak ada tabel monitoring/kinerja yang disentuh).
+-- Memakai skema penyegelan evidence MIH yang sudah ada (`ar.evidence/1`) —
+-- tidak membuat skema penyegelan baru.
+CREATE TABLE IF NOT EXISTS evidence_records (
+  id BIGSERIAL PRIMARY KEY,
+  kapan TIMESTAMPTZ NOT NULL DEFAULT now(),
+  subject_kind TEXT NOT NULL,
+  subject_key TEXT NOT NULL,
+  subject_value JSONB NOT NULL,
+  authority TEXT NOT NULL CHECK (authority IN ('observed','derived','inferred')),
+  coverage TEXT NOT NULL CHECK (coverage IN ('complete','partial','unknown')),
+  provenance JSONB NOT NULL DEFAULT '[]'::jsonb,
+  limitations TEXT[] NOT NULL DEFAULT '{}',
+  unknowns TEXT[] NOT NULL DEFAULT '{}',
+  skema TEXT NOT NULL DEFAULT 'ar.evidence/1',
+  record_canonical TEXT NOT NULL,
+  record_sha256 TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS evidence_records_subject_uidx
+  ON evidence_records (subject_kind, subject_key);
+
+CREATE INDEX IF NOT EXISTS evidence_records_kapan_idx
+  ON evidence_records (kapan DESC);
+
+
+-- ==== disalin dari migrasi 016_layanan_publik.sql (agar skema CI/dev sama) ====
+-- 015_layanan_publik.sql
+-- Menu Layanan Publik: konten 6 bagian dikelola dari CMS admin.
+-- Struktur generik: tiap baris punya `jenis` + `payload` (JSONB) agar
+-- satu tabel menampung enam bentuk konten tanpa migrasi berulang.
+--
+-- Seed awal: 8 layanan utama (deskripsi dari portal.ts) + 3 layanan lainnya
+-- + baris tunggal teknis & survey. Field yang belum ada datanya dibiarkan
+-- kosong agar diisi lewat CMS (bukan dikarang di sini).
+
+CREATE TABLE IF NOT EXISTS layanan_publik (
+  id           SERIAL PRIMARY KEY,
+  jenis        TEXT NOT NULL CHECK (jenis IN
+                 ('dasar_hukum','jenis_layanan','teknis','survey','layanan_lainnya','dokumentasi')),
+  slug         TEXT NOT NULL UNIQUE,
+  judul        TEXT NOT NULL,
+  urutan       INT NOT NULL DEFAULT 0,
+  akses        TEXT NOT NULL DEFAULT 'publik' CHECK (akses IN ('publik','login')),
+  is_published BOOLEAN NOT NULL DEFAULT true,
+  payload      JSONB NOT NULL DEFAULT '{}',
+  created_by   INT REFERENCES users(id),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS layanan_publik_jenis_idx ON layanan_publik (jenis, urutan);
+
+INSERT INTO layanan_publik (jenis, slug, judul, urutan, akses, payload) VALUES
+  ('jenis_layanan', 'pelayanan-pendampingan-pengalokasian-anggaran-bagi-kementerian-lembaga', 'Pelayanan Pendampingan Pengalokasian Anggaran bagi Kementerian/Lembaga', 1, 'publik', $j${"deskripsi": "Diberikan kepada Kementerian/Lembaga (K/L) dalam menyusun perencanaan dan pengalokasian anggaran.", "ruang_lingkup": [], "unit_pengampu": [], "lampiran": []}$j$::jsonb),
+  ('jenis_layanan', 'konsultasi-arah-kebijakan-nasional-bagi-sektor-di-daerah', 'Konsultasi Arah Kebijakan Nasional bagi Sektor di Daerah', 2, 'publik', $j${"deskripsi": "Diberikan kepada Pemerintah Daerah/Masyarakat umum/Mahasiswa/Lembaga Non-Pemerintah/Organisasi Masyarakat dalam penyusunan perencanaan Pembangunan daerah agar dapat selaras dengan kebijakan nasional.", "ruang_lingkup": [], "unit_pengampu": [], "lampiran": []}$j$::jsonb),
+  ('jenis_layanan', 'konsultasi-dokumen-perencanaan-nasional-dan-daerah', 'Konsultasi Dokumen Perencanaan Nasional dan Daerah', 3, 'publik', $j${"deskripsi": "Jenis layanan ini merupakan pelayanan yang diberikan kepada Kementerian/Lembaga/Pemerintah Daerah/DPRD dalam rangka menyusun atau menyesuaikan dokumen perencanaan nasional dan daerah, yang mencakup Rencana Strategis (Renstra) dan Rencana Kerja (Renja) K/L, serta Rencana Pembangunan Jangka Menengah Daerah (RPJMD) dan Rencana Kerja Pemerintah Daerah (RKPD) Provinsi/Kabupaten/Kota, termasuk penyelarasannya dengan Rencana Pembangunan Jangka Menengah Nasional (RPJMN).", "ruang_lingkup": [], "unit_pengampu": [], "lampiran": []}$j$::jsonb),
+  ('jenis_layanan', 'fasilitasi-pendampingan-perencanaan-pembangunan-nasional', 'Fasilitasi Pendampingan Perencanaan Pembangunan Nasional', 4, 'publik', $j${"deskripsi": "Jenis layanan ini merupakan layanan yang diberikan kepada Kementerian/Lembaga, Pemerintah Daerah, DPRD, masyarakat umum, mahasiswa, lembaga nonpemerintah, dan organisasi masyarakat, khususnya dalam rangka mendukung pemahaman serta penjabaran teknis dan substantif mengenai keterkaitan perencanaan pembangunan di tingkat pusat dan daerah.", "ruang_lingkup": [], "unit_pengampu": [], "lampiran": []}$j$::jsonb),
+  ('jenis_layanan', 'fasilitasi-penyusunan-model-model-pembangunan', 'Fasilitasi Penyusunan Model-Model Pembangunan', 5, 'publik', $j${"deskripsi": "Jenis layanan ini merupakan layanan yang diberikan kepada Kementerian/Lembaga, Pemerintah Daerah, DPRD, masyarakat umum, mahasiswa, lembaga nonpemerintah, dan organisasi masyarakat dalam rangka meningkatkan pemahaman mengenai pengembangan inovasi di bidang perencanaan pembangunan.", "ruang_lingkup": [], "unit_pengampu": [], "lampiran": []}$j$::jsonb),
+  ('jenis_layanan', 'fasilitasi-penyusunan-rencana-akse-percepatan-pembangunan-nasional', 'Fasilitasi Penyusunan Rencana Aksi Percepatan Pembangunan Nasional', 6, 'publik', $j${"deskripsi": "Jenis layanan ini merupakan layanan yang diberikan kepada Pemerintah Daerah, DPRD, masyarakat umum, mahasiswa, lembaga nonpemerintah, dan organisasi masyarakat dalam rangka mendukung perumusan kerangka hingga pemantauan rencana aksi pelaksanaan kegiatan percepatan pembangunan nasional, termasuk upaya mengidentifikasi dan mengatasi hambatan (debottlenecking) dalam pelaksanaan pembangunan nasional.", "ruang_lingkup": [], "unit_pengampu": [], "lampiran": []}$j$::jsonb),
+  ('jenis_layanan', 'fasilitasi-kegiatan-tematis-perencanaan-pembangunan-nasional', 'Fasilitasi Kegiatan Tematis Perencanaan Pembangunan Nasional', 7, 'publik', $j${"deskripsi": "Jenis layanan ini merupakan layanan yang diberikan kepada Pemerintah Daerah, DPRD, masyarakat umum, mahasiswa, lembaga nonpemerintah, dan organisasi masyarakat dalam rangka mendukung penyusunan perencanaan pembangunan berbasis tema tertentu agar selaras dengan prioritas pembangunan nasional.", "ruang_lingkup": [], "unit_pengampu": [], "lampiran": []}$j$::jsonb),
+  ('jenis_layanan', 'fasilitasi-pendampingan-perhitungan-indikator-tematik', 'Fasilitasi Pendampingan Perhitungan Indikator Tematik', 8, 'publik', $j${"deskripsi": "Jenis layanan ini merupakan layanan yang diberikan kepada Pemerintah Daerah, DPRD, masyarakat umum, mahasiswa, lembaga nonpemerintah, dan organisasi masyarakat dalam rangka mendukung penyusunan dan perhitungan indikator tematik, seperti Blue Economy, GRK, IMD, dan indikator tematik lainnya dalam perencanaan pembangunan nasional.", "ruang_lingkup": [], "unit_pengampu": [], "lampiran": []}$j$::jsonb),
+  ('layanan_lainnya', 'penerimaan-mahasiswa', 'Penerimaan Mahasiswa', 1, 'publik', $j${"penjelasan": "Layanan penerimaan mahasiswa magang/PKL di lingkungan Kedeputian PMP.", "kontak": {"nama": "", "wa": "", "email": ""}}$j$::jsonb),
+  ('layanan_lainnya', 'pemanfaatan-ruang-pmo', 'Pemanfaatan Ruang PMO', 2, 'publik', $j${"penjelasan": "Permohonan penggunaan ruang rapat/PMO untuk kegiatan koordinasi.", "kontak": {"nama": "", "wa": "", "email": ""}}$j$::jsonb),
+  ('layanan_lainnya', 'penerimaan-tamu-dinas', 'Penerimaan Tamu Dinas', 3, 'publik', $j${"penjelasan": "Permohonan kunjungan/tamu dinas dari instansi lain ke Kedeputian PMP.", "kontak": {"nama": "", "wa": "", "email": ""}}$j$::jsonb),
+  ('teknis', 'teknis-permohonan', 'Teknis Permohonan Layanan', 1, 'publik', $j${"poster_url": "", "wa": "", "email": ""}$j$::jsonb),
+  ('survey', 'survey-kepuasan', 'Survey Kepuasan Masyarakat', 1, 'publik', $j${"poster_url": "", "link": ""}$j$::jsonb)
+ON CONFLICT (slug) DO NOTHING;
+
+
+-- ==== disalin dari migrasi 017_content_published_date.sql (agar skema CI/dev sama) ====
+-- 017_content_published_date.sql
+-- Tanggal terbit sebagai kolom DATE tersendiri.
+--
+-- Latar belakang: kolom `date` bertipe TEXT berisi format campur ("8 Agustus 2026"
+-- dari data awal, "2026-11-12" dari CMS) sehingga `ORDER BY date DESC` mengurutkan
+-- secara leksikografis (angka hari lebih dulu) — urutan berita/publikasi jadi salah.
+--
+-- `created_at` TIDAK diubah: tetap menandai kapan baris dibuat. Kolom `date` lama
+-- juga dibiarkan utuh (dipakai sebagai fallback tampilan bila perlu), sedangkan
+-- urutan & tampilan beralih ke `published_date`.
+
+ALTER TABLE content ADD COLUMN IF NOT EXISTS published_date DATE;
+
+-- Isi dari kolom `date`: dukung format Indonesia ("8 Agustus 2026") dan ISO
+-- ("2026-11-12"). Nama bulan Indonesia dipetakan manual karena to_date()
+-- memakai nama bulan Inggris.
+UPDATE content AS c
+   SET published_date = p.tgl
+  FROM (
+    SELECT id,
+           CASE
+             WHEN date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN left(date, 10)::date
+             WHEN date ~ '^[0-9]{1,2}\s+[A-Za-z]+\s+[0-9]{4}$' THEN
+               make_date(
+                 split_part(date, ' ', 3)::int,
+                 CASE split_part(date, ' ', 2)
+                   WHEN 'Januari'   THEN 1  WHEN 'Februari'  THEN 2
+                   WHEN 'Maret'     THEN 3  WHEN 'April'     THEN 4
+                   WHEN 'Mei'       THEN 5  WHEN 'Juni'      THEN 6
+                   WHEN 'Juli'      THEN 7  WHEN 'Agustus'   THEN 8
+                   WHEN 'September' THEN 9  WHEN 'Oktober'   THEN 10
+                   WHEN 'November'  THEN 11 WHEN 'Desember'  THEN 12
+                 END,
+                 split_part(date, ' ', 1)::int
+               )
+             ELSE NULL
+           END AS tgl
+      FROM content
+  ) AS p
+ WHERE c.id = p.id
+   AND p.tgl IS NOT NULL
+   AND c.published_date IS DISTINCT FROM p.tgl;
+
+-- Baris tanpa tanggal terbit yang bisa dibaca → pakai tanggal pembuatan baris
+-- (agar tidak ada berita yang "hilang" dari urutan).
+UPDATE content
+   SET published_date = created_at::date
+ WHERE published_date IS NULL;
+
+CREATE INDEX IF NOT EXISTS content_published_idx
+  ON content (type, is_published, published_date DESC);
+
+COMMENT ON COLUMN content.published_date IS
+  'Tanggal terbit berita/publikasi (DATE). Sumber urutan & tampilan. created_at tetap waktu pembuatan baris.';

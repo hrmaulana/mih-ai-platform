@@ -15,7 +15,7 @@ let cookieStaf = "";
 beforeAll(async () => {
   await applySchema();
   // Tabel layanan_publik datang dari migrasi (init.sql hanya skema dasar).
-  await testDb.query(readFileSync(new URL("../../db/migrations/015_layanan_publik.sql", import.meta.url), "utf8"));
+  await testDb.query(readFileSync(new URL("../../db/migrations/016_layanan_publik.sql", import.meta.url), "utf8"));
 
   await testDb.query("TRUNCATE users RESTART IDENTITY CASCADE");
   await testDb.query(

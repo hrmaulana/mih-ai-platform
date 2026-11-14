@@ -1,4 +1,4 @@
--- 015_layanan_publik.sql
+-- 016_layanan_publik.sql
 -- Menu Layanan Publik: konten 6 bagian dikelola dari CMS admin.
 -- Struktur generik: tiap baris punya `jenis` + `payload` (JSONB) agar
 -- satu tabel menampung enam bentuk konten tanpa migrasi berulang.
