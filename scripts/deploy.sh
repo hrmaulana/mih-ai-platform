@@ -24,7 +24,7 @@ check_clean
 [[ -f .env.prod && ! -L .env.prod ]] || fail 'production env file missing or symlink'
 python3 "$GUARD" --sha "$SHA" --artifact "$ARTIFACT" --artifact-only
 # First validate the current storage identity, before changing the checkout.
-python3 "$GUARD"
+python3 "$GUARD" --repo "$DEPLOY_DIR"
 if [[ "$MODE" == --preflight ]]; then
   [[ "$(git rev-parse HEAD)" == "$SHA" ]] || fail 'preflight requires current checkout at tested SHA (no checkout performed)'
   printf 'Read-only office deployment preflight OK; no changes applied\n'
@@ -43,7 +43,7 @@ git checkout --detach "$SHA" >/dev/null 2>&1 || fail 'exact checkout failed; rec
 [[ "$(git rev-parse HEAD)" == "$SHA" ]] || fail 'checked-out revision mismatch'
 check_clean
 # Revalidate the candidate compose after checkout; no build/up before this passes.
-python3 "$GUARD"
+python3 "$GUARD" --repo "$DEPLOY_DIR"
 python3 "$GUARD" --sha "$SHA" --artifact "$ARTIFACT" --artifact-only
 [[ -d frontend && ! -L frontend && ! -L frontend/dist ]] || fail 'frontend artifact destination is unsafe'
 INCOMING=$(mktemp -d "$DEPLOY_DIR/frontend/.office-dist.XXXXXX")

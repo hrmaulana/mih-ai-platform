@@ -104,6 +104,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--sha')
     parser.add_argument('--artifact', type=pathlib.Path)
+    parser.add_argument('--repo', type=pathlib.Path, default=None,
+                        help='lokasi repo deploy (bawaan: konstanta REPO)')
     parser.add_argument('--artifact-only', action='store_true')
     args = parser.parse_args()
     try:
@@ -113,7 +115,11 @@ def main():
             print('office CI artifact preflight OK: SHA and file checksums verified')
             return 0
         require(args.sha is None and args.artifact is None, 'use artifact-only for artifact checks')
-        config = json.loads(capture(COMPOSE + ['config', '--format', 'json']))
+        repo = args.repo or REPO
+        compose = ['docker', 'compose', '-p', PROJECT, '--env-file', str(repo / '.env.prod'),
+                   '-f', str(repo / 'docker-compose.prod.yml'),
+                   '-f', str(pathlib.Path(__file__).resolve().parents[1] / 'docker-compose.office.yml')]
+        config = json.loads(capture(compose + ['config', '--format', 'json']))
         live = json.loads(capture(['docker', 'inspect', 'mih-db-1', 'mih-backend-1', 'mih-worker-1']))
         volumes = json.loads(capture(['docker', 'volume', 'inspect', APPDATA]))
         validate_storage(config, live, volumes)
