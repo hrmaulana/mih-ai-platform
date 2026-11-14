@@ -35,3 +35,6 @@ PMP Portal_files/
 *.tar.gz
 models/
 backend/data/
+.env
+.env.prod
+.env.bak.*

@@ -11,15 +11,25 @@
  *
  * Aturan LLM: kata kunci (aturan di modul sumber, mis. `klasifikasiTopik`) yang
  * menyaring **seluruh** aliran; LLM **hanya** merangkum butir terpilih
- * (maks 5) memakai klien model penjawab MIH yang sudah ada (`services/llm`).
- * LLM gagal → digest tetap tersusun, `ringkasan: null`, sebabnya masuk
- * `keterbatasan`. Setiap butir paling banyak **1×** panggilan LLM.
+ * (maks 5) memakai klien **OpenRouter ber-akuntansi biaya** MIH yang sudah ada
+ * (`lib/news-llm` → `createNewsLLM`, tabel `news_budget_*`). Klien OpenAI
+ * (`services/llm`) **tidak lagi** dipakai di sini karena kuota kreditnya habis
+ * (429 `You have no credits remaining`). Batas token keluaran = bawaan
+ * `lib/news-llm` (`NEWS_MAX_OUTPUT_TOKENS`).
+ * LLM gagal / konfigurasi biaya belum lengkap → digest tetap tersusun,
+ * `ringkasan: null`, sebabnya masuk `keterbatasan`. Setiap butir paling
+ * banyak **1×** panggilan LLM.
  *
  * Penyegelan: satu record evidence (`ar.evidence/1`) per siklus sumber,
  * mengikuti pola `ringkasan.ts` (baca dulu; tulis hanya bila belum ada).
  */
 import { bacaRecord, simpanRecord } from "../evidence/records";
-import { generateAnswer } from "../services/llm";
+import { pool } from "../db";
+import {
+  createNewsLLM,
+  type NewsMessage,
+  type NewsResult,
+} from "../lib/news-llm";
 import { ambilBahaya as ambilBahayaBawaan, type HasilBahaya } from "./sumber/bmkg";
 import { ambilBerita as ambilBeritaBawaan, type HasilBerita } from "./berita/feed";
 import {
@@ -34,6 +44,8 @@ import {
 export interface ButirDigest {
   jenis: string;
   judul: string;
+  /** Keterangan tambahan dari sumber (mis. keterangan peringatan BMKG). */
+  keterangan?: string;
   ringkasan: string | null;
   sumber: string;
   waktu: string;
@@ -95,12 +107,25 @@ export type AmbilBeritaDigestFn = (opsi?: { paksaSegar?: boolean }) => Promise<H
 export type AmbilTitikPanasFn = (opsi?: { paksaSegar?: boolean }) => Promise<HasilTitikPanas>;
 export type RingkasFn = (butir: ButirDigest) => Promise<string>;
 
+/**
+ * Klien ringkas OpenRouter: sama bentuk dengan `createNewsLLM` (`lib/news-llm`)
+ * sehingga dapat disuntik klien palsu di tes tanpa jaringan & tanpa DB.
+ */
+export interface KlienRingkas {
+  analyze<T>(
+    messages: NewsMessage[],
+    validate: (value: unknown) => value is T,
+  ): Promise<NewsResult<T>>;
+}
+
 export interface OpsiDigest {
   ambilBahaya?: AmbilBahayaFn;
   ambilBerita?: AmbilBeritaDigestFn;
   ambilTitikPanas?: AmbilTitikPanasFn;
-  /** Ringkas satu butir (bawaan: klien model penjawab MIH). */
+  /** Ringkas satu butir (bawaan: klien OpenRouter `lib/news-llm`). */
   ringkas?: RingkasFn;
+  /** Klien OpenRouter ber-akuntansi biaya (bawaan: `createNewsLLM({ db: pool })`). */
+  klienRingkas?: KlienRingkas;
   /** Seam penyegelan evidence (bawaan: modul `evidence/records`). */
   segel?: (m: {
     subjectKind: string;
@@ -114,13 +139,54 @@ export interface OpsiDigest {
   }) => Promise<{ skema: string; sha256: string }>;
 }
 
-/** Ringkas butir memakai klien model MIH yang sudah ada (bukan kunci/model baru). */
-async function ringkasBawaan(butir: ButirDigest): Promise<string> {
-  const teks = await generateAnswer(
-    `Ringkas satu butir situasi berikut maksimal 2 kalimat, bahasa Indonesia, tanpa menambah fakta di luar data: jenis=${butir.jenis}; judul=${butir.judul}; sumber=${butir.sumber}; waktu=${butir.waktu}.`,
-    butir.judul,
+// ---------------------------------------------------------------------------
+// Ringkas lewat OpenRouter ber-akuntansi biaya (`lib/news-llm`)
+// ---------------------------------------------------------------------------
+
+/** Bawaan `lib/news-llm`: provider menuntut balasan JSON (`json_object`). */
+const PROMPT_SISTEM_RINGKAS = [
+  "Anda peringkas situasi kebencanaan untuk pejabat di Indonesia.",
+  "Ringkas SATU butir menjadi 1–2 kalimat bahasa Indonesia yang padat dan faktual.",
+  "Gunakan HANYA fakta pada data yang diberikan; jangan menambah angka, nama tempat, atau prakiraan baru.",
+  'Balas HANYA JSON: {"ringkasan": "<1–2 kalimat>"}.',
+].join("\n");
+
+/** Validator bentuk balasan ringkasan (skema JSON keluaran). */
+function adalahRingkasan(v: unknown): v is { ringkasan: string } {
+  return (
+    typeof v === "object" &&
+    v !== null &&
+    typeof (v as { ringkasan?: unknown }).ringkasan === "string"
   );
-  const bersih = (teks ?? "").trim();
+}
+
+/**
+ * Ringkas satu butir (judul + keterangan) lewat klien OpenRouter ber-akuntansi
+ * biaya. Menghasilkan teks singkat; batas token keluaran & pagu biaya dikelola
+ * `lib/news-llm` (`NEWS_MAX_OUTPUT_TOKENS`, `news_budget_*`).
+ *
+ * Melempar bila status bukan `ok` (dianggap gagal oleh pemanggil) — reason
+ * klien dipakai apa adanya dan tidak pernah memuat nilai kunci.
+ */
+export async function ringkasLewatNewsLLM(
+  klien: KlienRingkas,
+  butir: ButirDigest,
+): Promise<string> {
+  const pesan: NewsMessage[] = [
+    { role: "system", content: PROMPT_SISTEM_RINGKAS },
+    {
+      role: "user",
+      content:
+        `jenis=${butir.jenis}; judul=${butir.judul}; ` +
+        `keterangan=${butir.keterangan?.trim() || "-"}; ` +
+        `sumber=${butir.sumber}; waktu=${butir.waktu}`,
+    },
+  ];
+  const hasil = await klien.analyze(pesan, adalahRingkasan);
+  if (hasil.status !== "ok" || !hasil.data) {
+    throw new Error(hasil.reason || "ringkasan OpenRouter tidak tersedia");
+  }
+  const bersih = hasil.data.ringkasan.replace(/\s+/g, " ").trim();
   if (!bersih) throw new Error("LLM mengembalikan ringkasan kosong");
   return bersih;
 }
@@ -154,7 +220,10 @@ export function createSusunDigest(opsi: OpsiDigest = {}) {
   const ambilBahaya = opsi.ambilBahaya ?? ambilBahayaBawaan;
   const ambilBerita = opsi.ambilBerita ?? ambilBeritaBawaan;
   const ambilTitikPanas = opsi.ambilTitikPanas ?? ambilTitikPanasBawaan;
-  const ringkas = opsi.ringkas ?? ringkasBawaan;
+  // Klien OpenRouter ber-akuntansi biaya (bawaan). Env & pagu dibaca
+  // `lib/news-llm` saat panggilan, jadi tidak ada jaringan di impor/konstruksi.
+  const klienRingkas = opsi.klienRingkas ?? createNewsLLM({ db: pool });
+  const ringkas = opsi.ringkas ?? ((butir: ButirDigest) => ringkasLewatNewsLLM(klienRingkas, butir));
   const segel = opsi.segel ?? segelBawaan;
 
   return async function susunDigest(opsiPanggil: { paksa?: boolean } = {}): Promise<HasilDigest> {
@@ -225,6 +294,7 @@ export function createSusunDigest(opsi: OpsiDigest = {}) {
       ...gempa.map((b) => ({
         jenis: "gempa",
         judul: `Gempa M${b.magnitudo} — ${b.wilayah}`,
+        keterangan: b.keterangan,
         ringkasan: null,
         sumber: bahaya.sumber,
         waktu: b.waktu,
@@ -232,6 +302,7 @@ export function createSusunDigest(opsi: OpsiDigest = {}) {
       ...peringatan.map((b) => ({
         jenis: "peringatan_cuaca",
         judul: `Peringatan cuaca ekstrem — ${b.wilayah}`,
+        keterangan: b.keterangan,
         ringkasan: null,
         sumber: bahaya.sumber,
         waktu: b.waktu,
@@ -239,6 +310,7 @@ export function createSusunDigest(opsi: OpsiDigest = {}) {
       ...panasBaru.map((t) => ({
         jenis: "titik_panas",
         judul: `Titik panas baru — ${t.wilayah}`,
+        keterangan: t.wilayah,
         ringkasan: null,
         sumber: panas.sumber,
         waktu: t.waktu,
@@ -246,6 +318,7 @@ export function createSusunDigest(opsi: OpsiDigest = {}) {
       ...beritaBahaya.map((a) => ({
         jenis: "berita",
         judul: a.judul,
+        keterangan: a.ringkasan ?? undefined,
         ringkasan: null,
         sumber: a.sumber,
         waktu: a.terbit_pada ?? berita.diambil_pada,

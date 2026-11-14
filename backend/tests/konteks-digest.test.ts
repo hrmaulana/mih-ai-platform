@@ -12,6 +12,12 @@
  *  4. LLM dipanggil maks 5x;
  *  5. LLM gagal → ringkasan null + keterbatasan (digest tetap tersusun);
  *  6. bukti sha256 tersegel.
+ *
+ * S9 (arah ringkasan ke OpenRouter ber-akuntansi biaya `lib/news-llm`):
+ *  7. ringkasan terisi lewat OpenRouter (stub `createNewsLLM`) — 1 panggilan/
+ *     butir, batas token keluaran dari news-llm, prompt memuat judul+keterangan;
+ *  8. konfigurasi biaya OpenRouter belum lengkap → ringkasan null + keterbatasan;
+ *  9. anggaran berita habis (stub) → ringkasan null + keterbatasan.
  */
 import { beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -22,6 +28,7 @@ import {
   type ButirDigest,
   type HasilDigest,
 } from "../src/konteks/digest";
+import { createNewsLLM } from "../src/lib/news-llm";
 import { createKirimDigest } from "../src/konteks/kirim";
 import { mulaiCronDigest } from "../src/konteks/cron";
 import { createAmbilTitikPanas } from "../src/konteks/sumber/titikPanas";
@@ -307,4 +314,177 @@ test("6. bukti sha256 tersegel & stabil per siklus, tercatat di evidence_records
   );
   expect(r.rows[0]!.n).toBe(1);
   expect(r.rows[0]!.record_sha256).toBe(a.bukti.sha256);
+});
+
+// ---------------------------------------------------------------------------
+// S9 — ringkasan lewat OpenRouter ber-akuntansi biaya (`lib/news-llm`)
+// ---------------------------------------------------------------------------
+
+/** Env biaya berita lengkap (nilai uji; produksi memakai kunci env yang sama). */
+const ENV_NEWS = {
+  OPENROUTER_API_KEY: "kunci-uji-tidak-nyata",
+  NEWS_OPENROUTER_MODEL: "vendor/model-uji",
+  NEWS_USD_IDR_RATE: "16000",
+  NEWS_MAX_INPUT_TOKENS: "2048",
+  NEWS_MAX_OUTPUT_TOKENS: "500",
+  NEWS_INPUT_USD_PER_MILLION: "1",
+  NEWS_OUTPUT_USD_PER_MILLION: "2",
+  NEWS_COST_MARGIN: "1.2",
+  NEWS_MAX_RETRIES: "0",
+  NEWS_TIMEOUT_MS: "1000",
+};
+
+/** Ledger anggaran palsu: `accept` false = pagu habis (tanpa jaringan). */
+function dbAnggaran(accept = true) {
+  const panggilan: string[] = [];
+  return {
+    panggilan,
+    query: async (sql: string) => {
+      panggilan.push(sql.includes("news_budget_reserve") ? "reserve" : "finish");
+      return sql.includes("news_budget_reserve")
+        ? { rows: [{ accepted: accept }] }
+        : { rows: [{ settled: true }] };
+    },
+  };
+}
+
+/** Balasan OpenRouter palsu (OpenAI-compatible). */
+function balasOpenRouter(teks: string, cost = 0.0005) {
+  return new Response(
+    JSON.stringify({
+      model: "vendor/model-uji",
+      usage: { cost },
+      choices: [{ message: { content: teks } }],
+    }),
+    { status: 200 },
+  );
+}
+
+// --- 7 ---------------------------------------------------------------------
+test("7. ringkasan terisi lewat OpenRouter (stub createNewsLLM): 1 panggilan per butir, prompt memuat judul+keterangan & batas token news-llm", async () => {
+  const kunci = kunciUnik("digest-t7");
+  const db = dbAnggaran();
+  const urlTersentuh: string[] = [];
+  const badan: any[] = [];
+
+  const klienRingkas = createNewsLLM({
+    env: ENV_NEWS,
+    db,
+    fetch: async (url, init) => {
+      urlTersentuh.push(String(url));
+      badan.push(JSON.parse(String(init.body)));
+      const judul = badan[badan.length - 1].messages[1].content as string;
+      return balasOpenRouter(
+        JSON.stringify({ ringkasan: `Ringkasan OpenRouter untuk ${judul.match(/judul=([^;]+)/)![1]}` }),
+      );
+    },
+  });
+
+  const susun = createSusunDigest({
+    ambilBahaya: async () =>
+      bahaya(
+        [
+          gempa("g1", 6.0, 1),
+          cuaca("c1", 2, "Kota Adm. Jakarta Pusat", "Hujan lebat disertai kilat/petir"),
+        ],
+        kunci,
+      ),
+    ambilBerita: async () => beritaKosong(kunci),
+    ambilTitikPanas: async () => titikHasil([], kunci),
+    klienRingkas,
+  });
+
+  const hasil = await susun();
+
+  expect(hasil.ambang_terpenuhi).toBe(true);
+  expect(hasil.butir.length).toBe(2);
+  // Ringkasan benar-benar terisi dari jalur OpenRouter (bukan null).
+  expect(hasil.butir.every((b) => typeof b.ringkasan === "string" && b.ringkasan.length > 0)).toBe(true);
+  expect(hasil.butir.some((b) => b.ringkasan!.startsWith("Ringkasan OpenRouter untuk"))).toBe(true);
+  expect(hasil.keterbatasan.some((k) => k.includes("ringkasan LLM gagal"))).toBe(false);
+
+  // Tepat 1 panggilan HTTP (OpenRouter) per butir, ke endpoint OpenRouter.
+  expect(urlTersentuh).toHaveLength(hasil.butir.length);
+  expect(urlTersentuh.every((u) => u === "https://openrouter.ai/api/v1/chat/completions")).toBe(true);
+
+  // Prompt = judul + keterangan butir; batas token keluaran = bawaan news-llm.
+  for (const b of badan) {
+    expect(b.model).toBe(ENV_NEWS.NEWS_OPENROUTER_MODEL);
+    expect(b.max_tokens).toBe(Number(ENV_NEWS.NEWS_MAX_OUTPUT_TOKENS));
+    const isi = String(b.messages[1].content);
+    expect(isi).toContain("judul=");
+    expect(isi).toContain("keterangan=");
+    expect(isi).toMatch(/keterangan=(Magnitudo 6|Hujan lebat)/);
+  }
+
+  // Akuntansi biaya ikut jalan: reserve + settle per butir.
+  expect(db.panggilan.filter((p) => p === "reserve")).toHaveLength(hasil.butir.length);
+  expect(db.panggilan.filter((p) => p === "finish")).toHaveLength(hasil.butir.length);
+});
+
+// --- 8 ---------------------------------------------------------------------
+test("8. konfigurasi biaya OpenRouter belum lengkap → ringkasan null + keterbatasan, digest tetap tersusun & tersegel (tanpa jaringan)", async () => {
+  const kunci = kunciUnik("digest-t8");
+  const db = dbAnggaran();
+  let jaringan = 0;
+  const klienRingkas = createNewsLLM({
+    env: {}, // kunci OpenRouter + pagu biaya belum lengkap
+    db,
+    fetch: async () => {
+      jaringan++;
+      throw new Error("tidak boleh menyentuh jaringan");
+    },
+  });
+
+  const susun = createSusunDigest({
+    ambilBahaya: async () => bahaya([gempa("g1", 6.2, 1), gempa("g2", 5.5, 3)], kunci),
+    ambilBerita: async () => beritaKosong(kunci),
+    ambilTitikPanas: async () => titikHasil([], kunci),
+    klienRingkas,
+  });
+
+  const hasil = await susun();
+
+  expect(hasil.ambang_terpenuhi).toBe(true);
+  expect(hasil.butir.length).toBe(2);
+  expect(hasil.butir.every((b) => b.ringkasan === null)).toBe(true);
+  expect(hasil.keterbatasan.some((k) => k.includes("ringkasan LLM gagal"))).toBe(true);
+  expect(hasil.keterbatasan.some((k) => k.includes("Konfigurasi biaya berita belum lengkap"))).toBe(true);
+  // Gagal secara aman: tidak ada HTTP & tidak ada tulis ledger.
+  expect(jaringan).toBe(0);
+  expect(db.panggilan).toHaveLength(0);
+  // Digest tetap disegel.
+  expect(hasil.bukti.skema).toBe("ar.evidence/1");
+  expect(hasil.bukti.sha256).toHaveLength(64);
+});
+
+// --- 9 ---------------------------------------------------------------------
+test("9. anggaran berita habis (stub) → ringkasan null + keterbatasan tanpa memanggil jaringan", async () => {
+  const kunci = kunciUnik("digest-t9");
+  const db = dbAnggaran(false); // reserve ditolak
+  let jaringan = 0;
+  const klienRingkas = createNewsLLM({
+    env: ENV_NEWS,
+    db,
+    fetch: async () => {
+      jaringan++;
+      return balasOpenRouter('{"ringkasan":"tidak dipakai"}');
+    },
+  });
+
+  const susun = createSusunDigest({
+    ambilBahaya: async () => bahaya([gempa("g1", 6.4, 1)], kunci),
+    ambilBerita: async () => beritaKosong(kunci),
+    ambilTitikPanas: async () => titikHasil([], kunci),
+    klienRingkas,
+  });
+
+  const hasil = await susun();
+
+  expect(hasil.butir.length).toBe(1);
+  expect(hasil.butir[0]!.ringkasan).toBeNull();
+  expect(hasil.keterbatasan.some((k) => k.includes("Anggaran berita habis"))).toBe(true);
+  expect(jaringan).toBe(0); // pagu ditolak → nol permintaan ke OpenRouter
+  expect(db.panggilan.filter((p) => p === "reserve")).toHaveLength(1);
+  expect(db.panggilan.filter((p) => p === "finish")).toHaveLength(0);
 });
