@@ -1,20 +1,25 @@
 import { useEffect, useState } from "react";
+import { PetaKonteks } from "../components/konteks/PetaKonteks";
+import { usePetaIndonesia } from "../components/konteks/usePetaIndonesia";
+import { Provenans } from "../components/konteks/Provenans";
+import type { Provinsi } from "../lib/geoindonesia";
 
 /**
- * S3 — Halaman Konteks Situasi.
+ * Konteks Situasi — peta Indonesia sungguhan + tata letak dashboard operasional.
  *
- * Peta bahaya (titik gempa memakai magnitudo sebagai ukuran + kelas warna;
- * penanda wilayah peringatan cuaca) plus panel angka ringkasan. Setiap blok
- * data membawa label **"sumber · waktu ambil"** yang diambil apa adanya dari
- * respons API (`sumber`, `diambil_pada` — dan `dihitung_pada` untuk blok
- * ringkasan yang tidak membawa `sumber` sendiri). Bila sumber tidak dapat
- * dijangkau (`butir` kosong + `keterbatasan` terisi) halaman menampilkan panel
- * **"data terakhir …"** beserta sebabnya, bukan layar kosong.
+ * Tata letak (permintaan pengguna: "layoutnya berantakan, pusing membacanya"):
+ *  - kepala halaman tegas: judul + baris chip ringkasan, tiap chip membawa
+ *    "sumber · waktu ambil";
+ *  - badan: **peta dominan** (8 dari 12 kolom di desktop) + kolom kanan sempit
+ *    berisi Berita dan Digest;
+ *  - di bawah peta: satu baris keterbatasan bergaya tenang (bukan kotak
+ *    peringatan besar) + catatan bukti;
+ *  - satu warna aksen (blue-900); warna lain hanya untuk memaknai data
+ *    (kelas magnitudo gempa) sesuai permintaan slice;
+ *  - responsif: di layar sempit peta di atas, panel menumpuk di bawah.
  *
- * Catatan jujur: MIH tidak memiliki pustaka peta apa pun di `package.json` dan
- * tidak ada dependensi baru yang boleh ditambahkan pada slice ini, maka "peta"
- * di sini adalah kanvas SVG tanpa ubin basemap: koordinat diproyeksikan secara
- * ekuirektangular ke rentang benua Indonesia (95°–141° BT, 6° LU–11° LS).
+ * Semua label "sumber · waktu ambil" diambil apa adanya dari respons API;
+ * keterbatasan dari API tidak pernah disembunyikan.
  */
 
 export interface ButirBahaya {
@@ -45,7 +50,7 @@ export interface KonteksRingkasan {
   bukti: { skema: string; sha256: string };
 }
 
-/* S5 — lapisan penerbangan sipil (ADS-B). Antarmuka persis dokumen slice. */
+/* S5 — lapisan penerbangan sipil (ADS-B). */
 export interface Pesawat {
   hex: string;
   callsign: string | null;
@@ -53,6 +58,8 @@ export interface Pesawat {
   lon: number;
   alt_ft: number | null;
   kecepatan_kt: number | null;
+  /** Arah (derajat) — API ADS-B saat ini TIDAK menyertakannya; dipakai bila ada. */
+  arah?: number | null;
 }
 
 export interface KonteksPenerbangan {
@@ -64,7 +71,25 @@ export interface KonteksPenerbangan {
   keterbatasan: string[];
 }
 
-/* S6 — digest berambang + tombol manual. Antarmuka persis dokumen slice. */
+/* S4 — news wire (kanal resmi dipisah dari media). */
+export interface ArtikelBerita {
+  id: string;
+  judul: string;
+  tautan: string;
+  sumber: string;
+  kategori: "kanal_resmi" | "media";
+  topik: string;
+  terbit_pada: string | null;
+  ringkasan: string | null;
+}
+
+export interface HasilBerita {
+  diambil_pada: string;
+  butir: ArtikelBerita[];
+  keterbatasan: string[];
+}
+
+/* S6 — digest berambang + tombol manual. */
 export interface ButirDigest {
   jenis: string;
   judul: string;
@@ -88,46 +113,34 @@ export interface HasilKirimDigest {
   alasan: string;
 }
 
-/* ------------------------------------------------------------------ */
-/* Label provenance: "sumber · waktu ambil"                            */
-/* ------------------------------------------------------------------ */
-
-function Provenans({
-  sumber,
-  waktu,
-  labelWaktu = "waktu ambil",
-}: {
-  sumber: string;
-  waktu: string;
-  labelWaktu?: string;
-}) {
-  return (
-    <p className="mt-1 text-xs text-slate-500">
-      <span className="font-semibold text-slate-600">sumber</span>:{" "}
-      <span className="text-slate-700">{sumber}</span>
-      <span aria-hidden> · </span>
-      <span className="font-semibold text-slate-600">{labelWaktu}</span>:{" "}
-      <time dateTime={waktu} className="text-slate-700">
-        {waktu}
-      </time>
-    </p>
-  );
-}
+/* Warna & ukuran penanda — satu sumber kebenaran ada di lib peta. */
+export { kelasMagnitudo, radiusMagnitudo } from "../lib/geoindonesia";
 
 /* ------------------------------------------------------------------ */
-/* Keterbatasan — diteruskan apa adanya dari API, tidak disembunyikan   */
+/* Label provenance: "sumber · waktu ambil" — dipakai bersama peta      */
 /* ------------------------------------------------------------------ */
 
-export function Keterbatasan({ daftar }: { daftar: string[] }) {
+export { Provenans } from "../components/konteks/Provenans";
+
+/* ------------------------------------------------------------------ */
+/* Keterbatasan — diteruskan apa adanya dari API, gaya tenang           */
+/* ------------------------------------------------------------------ */
+
+export function Keterbatasan({ daftar, rapat = false }: { daftar: string[]; rapat?: boolean }) {
   if (daftar.length === 0) return null;
   return (
-    <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3">
-      <p className="text-xs font-bold uppercase tracking-wide text-amber-700">
+    <div className={rapat ? undefined : "mt-3"}>
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
         keterbatasan
       </p>
-      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-amber-800">
+      <ul className="mt-1 space-y-0.5">
         {daftar.map((k, i) => (
-          <li key={i}>{k}</li>
+          <li key={i} className="text-xs leading-relaxed text-slate-500">
+            <span aria-hidden className="text-slate-300">
+              —{" "}
+            </span>
+            {k}
+          </li>
         ))}
       </ul>
     </div>
@@ -135,278 +148,232 @@ export function Keterbatasan({ daftar }: { daftar: string[] }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Keadaan sumber gagal — panel "data terakhir …"                       */
+/* Keadaan sumber gagal — pemberitahuan tenang, bukan kotak besar       */
 /* ------------------------------------------------------------------ */
 
 export function PanelDataTerakhir({ sebab }: { sebab: string[] }) {
   return (
     <div
       role="status"
-      className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-4"
+      className="rounded-md border border-slate-200 bg-white px-4 py-3"
     >
-      <h3 className="text-sm font-bold text-amber-800">
+      <h3 className="text-sm font-bold text-slate-900">
         data terakhir · sumber tidak dapat dijangkau
       </h3>
-      <p className="mt-1 text-xs text-amber-700">
-        Halaman tidak menampilkan data baru. Angka dan keterangan di bawah
-        berasal dari data terakhir yang tersedia sampai sumber kembali hidup.
+      <p className="mt-1 text-xs text-slate-500">
+        Halaman tidak menampilkan data baru. Angka dan keterangan di bawah berasal dari data
+        terakhir yang tersedia sampai sumber kembali hidup.
       </p>
-      {sebab.length > 0 && (
-        <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-amber-800">
-          {sebab.map((k, i) => (
-            <li key={i}>{k}</li>
+      <Keterbatasan daftar={sebab} rapat />
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Chip ringkasan (kepala halaman)                                     */
+/* ------------------------------------------------------------------ */
+
+function Chip({
+  label,
+  nilai,
+  sumber,
+  waktu,
+}: {
+  label: string;
+  nilai: number | string;
+  sumber: string;
+  waktu: string;
+}) {
+  return (
+    <div className="rounded-md border border-slate-200 bg-white px-4 py-3">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</p>
+      <p className="mt-1 text-2xl font-extrabold leading-none text-blue-900">{nilai}</p>
+      <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
+        <span className="font-semibold text-slate-600">sumber</span>: {sumber}
+        <span aria-hidden> · </span>
+        <span className="font-semibold text-slate-600">waktu ambil</span>:{" "}
+        <time dateTime={waktu}>{waktu}</time>
+      </p>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Panel Berita (kanal resmi vs media)                                 */
+/* ------------------------------------------------------------------ */
+
+const LABEL_SUMBER_WIRE = "news wire (feed RSS terkurasi)";
+
+/** Potong teks panjang (keterangan BMKG sering berupa paragraf panjang) agar
+ *  baris ringkas tetap tenang dibaca. Teks asli tidak diubah — hanya tampilan. */
+function potong(teks: string, maks: number): string {
+  return teks.length > maks ? `${teks.slice(0, maks - 1).trimEnd()}…` : teks;
+}
+
+function ItemBerita({ artikel }: { artikel: ArtikelBerita }) {
+  const waktu = artikel.terbit_pada ?? "waktu terbit tidak disebutkan";
+  return (
+    <li className="border-t border-slate-100 py-2 first:border-t-0 first:pt-0">
+      {artikel.tautan ? (
+        <a
+          href={artikel.tautan}
+          target="_blank"
+          rel="noreferrer"
+          className="text-sm font-semibold leading-snug text-blue-900 hover:underline"
+        >
+          {artikel.judul}
+        </a>
+      ) : (
+        <span className="text-sm font-semibold leading-snug text-slate-800">{artikel.judul}</span>
+      )}
+      <p className="mt-0.5 text-[11px] text-slate-500">
+        {artikel.sumber} · <time dateTime={artikel.terbit_pada ?? undefined}>{waktu}</time>
+        {artikel.topik && artikel.topik !== "lain" ? ` · topik: ${artikel.topik}` : ""}
+      </p>
+    </li>
+  );
+}
+
+function KelompokBerita({ judul, daftar }: { judul: string; daftar: ArtikelBerita[] }) {
+  return (
+    <section className="mt-3 first:mt-0">
+      <h3 className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+        {judul} <span className="font-normal text-slate-400">({daftar.length})</span>
+      </h3>
+      {daftar.length === 0 ? (
+        <p className="mt-1 text-xs text-slate-500">tidak ada butir</p>
+      ) : (
+        // Daftar digulir di dalam panel (bukan memanjangkan halaman) supaya
+        // kolom kanan tetap ringkas dan seimbang dengan peta.
+        <ul className="mt-1 max-h-72 overflow-auto pr-1">
+          {daftar.map((a) => (
+            <ItemBerita key={a.id} artikel={a} />
           ))}
         </ul>
       )}
-    </div>
+    </section>
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Peta bahaya (SVG, tanpa dependensi)                                 */
-/* ------------------------------------------------------------------ */
-
-const LON_MIN = 95;
-const LON_MAX = 141;
-const LAT_MIN = -11;
-const LAT_MAX = 6;
-const PETA_W = 640;
-const PETA_H = 360;
-
-const px = (lon: number) => ((lon - LON_MIN) / (LON_MAX - LON_MIN)) * PETA_W;
-const py = (lat: number) => ((LAT_MAX - lat) / (LAT_MAX - LAT_MIN)) * PETA_H;
-
-/** Kelas warna (design system) bertingkat menurut magnitudo. */
-export function kelasMagnitudo(m: number): string {
-  if (m >= 6) return "text-red-600";
-  if (m >= 5) return "text-amber-500";
-  return "text-blue-700";
-}
-
-/** Radius titik sebagai fungsi magnitudo (ukuran = magnitudo). */
-export function radiusMagnitudo(m: number): number {
-  return 4 + Math.max(0, m) * 1.6;
-}
-
-function deretGrid(min: number, max: number, langkah: number): number[] {
-  const hasil: number[] = [];
-  for (let v = Math.ceil(min / langkah) * langkah; v <= max; v += langkah) hasil.push(v);
-  return hasil;
-}
-
-export function PetaBahaya({ butir }: { butir: ButirBahaya[] }) {
-  const titik = butir.filter(
-    (b) => b.jenis === "gempa" && b.koordinat && Number.isFinite(b.koordinat.lat) && Number.isFinite(b.koordinat.lon),
-  );
+export function PanelBerita({ berita }: { berita: HasilBerita | null }) {
+  const butir = berita?.butir ?? [];
+  const kanalResmi = butir.filter((a) => a.kategori === "kanal_resmi");
+  const media = butir.filter((a) => a.kategori === "media");
+  const BATAS_PER_KELOMPOK = 6;
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-bold text-slate-800">Peta bahaya</h3>
-        <div className="flex items-center gap-3 text-[11px] text-slate-500">
-          <span className="inline-flex items-center gap-1">
-            <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full bg-blue-700" /> M &lt; 5
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full bg-amber-500" /> M 5–5,9
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full bg-red-600" /> M ≥ 6
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span aria-hidden className="inline-block h-2.5 w-2.5 rotate-45 bg-slate-400" /> peringatan cuaca
-          </span>
-        </div>
-      </div>
+    <section className="rounded-md border border-slate-200 bg-white px-4 py-3">
+      <header>
+        <h2 className="text-base font-bold text-slate-900">Berita</h2>
+        {berita ? (
+          <Provenans sumber={LABEL_SUMBER_WIRE} waktu={berita.diambil_pada} />
+        ) : (
+          <p className="text-[11px] text-slate-500">memuat…</p>
+        )}
+      </header>
 
-      <svg
-        viewBox={`0 0 ${PETA_W} ${PETA_H}`}
-        className="w-full rounded-md bg-slate-50"
-        role="img"
-        aria-label="Peta skematis: titik gempa dan wilayah peringatan cuaca"
-      >
-        {/* Kisi koordinat sebagai acuan (tanpa ubin basemap). */}
-        {deretGrid(LON_MIN, LON_MAX, 5).map((lon) => (
-          <line
-            key={`lon-${lon}`}
-            x1={px(lon)}
-            y1={0}
-            x2={px(lon)}
-            y2={PETA_H}
-            className="stroke-slate-200"
-            strokeWidth={1}
-          />
-        ))}
-        {deretGrid(LAT_MIN, LAT_MAX, 5).map((lat) => (
-          <line
-            key={`lat-${lat}`}
-            x1={0}
-            y1={py(lat)}
-            x2={PETA_W}
-            y2={py(lat)}
-            className="stroke-slate-200"
-            strokeWidth={1}
-          />
-        ))}
-        <text x={8} y={16} className="fill-slate-400 text-[11px]">
-          skematis · proyeksi ekuirektangular 95°–141° BT, 11° LS–6° LU
-        </text>
+      {berita && butir.length === 0 && (
+        <p className="mt-2 text-xs text-slate-500">
+          tidak ada berita aktif pada respons terakhir.
+        </p>
+      )}
 
-        {/* Titik gempa: ukuran & warna menurut magnitudo. */}
-        {titik.map((g) => {
-          const m = g.magnitudo ?? 0;
-          return (
-            <g key={g.id} className={kelasMagnitudo(m)}>
-              <circle
-                cx={px(g.koordinat!.lon)}
-                cy={py(g.koordinat!.lat)}
-                r={radiusMagnitudo(m)}
-                fill="currentColor"
-                fillOpacity={0.75}
-                stroke="currentColor"
-                strokeWidth={1}
-              >
-                <title>{`M ${m} · ${g.wilayah}`}</title>
-              </circle>
-            </g>
-          );
-        })}
-      </svg>
+      {berita && butir.length > 0 && (
+        <>
+          <KelompokBerita judul="Kanal resmi" daftar={kanalResmi.slice(0, BATAS_PER_KELOMPOK)} />
+          <KelompokBerita judul="Media" daftar={media.slice(0, BATAS_PER_KELOMPOK)} />
+          {butir.length > 2 * BATAS_PER_KELOMPOK && (
+            <p className="mt-2 text-[11px] text-slate-500">
+              menampilkan {Math.min(butir.length, 2 * BATAS_PER_KELOMPOK)} dari {butir.length} butir
+              terbaru.
+            </p>
+          )}
+        </>
+      )}
 
-      <p className="mt-2 text-[11px] text-slate-400">
-        Peta skematis tanpa ubin basemap; hanya butir yang membawa koordinat
-        yang diplot.
-      </p>
-    </div>
-  );
-}
-
-/** Penanda wilayah peringatan cuaca (BMKG DigitalForecast tidak membawa
- *  koordinat, jadi wilayah ditampilkan sebagai penanda daftar). */
-export function PenandaWilayah({ butir }: { butir: ButirBahaya[] }) {
-  const wilayah = Array.from(
-    new Set(
-      butir
-        .filter((b) => b.jenis === "peringatan_cuaca")
-        .map((b) => b.wilayah)
-        .filter(Boolean),
-    ),
-  );
-  if (wilayah.length === 0) return null;
-  return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4">
-      <h3 className="text-sm font-bold text-slate-800">
-        Penanda wilayah peringatan cuaca
-      </h3>
-      <p className="mt-1 text-xs text-slate-500">
-        Sumber peringatan cuaca tidak menyertakan koordinat; wilayah ditampilkan
-        sebagai penanda.
-      </p>
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        {wilayah.map((w) => (
-          <span
-            key={w}
-            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-semibold text-slate-700"
-          >
-            <span aria-hidden className="inline-block h-2 w-2 rotate-45 bg-slate-400" />
-            {w}
-          </span>
-        ))}
-      </div>
-    </div>
+      {berita && <Keterbatasan daftar={berita.keterbatasan} />}
+    </section>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* Kartu angka ringkasan                                                */
-/* ------------------------------------------------------------------ */
-
-function Angka({ label, nilai, sub }: { label: string; nilai: number; sub?: string }) {
-  return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4">
-      <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-        {label}
-      </p>
-      <p className="mt-1 text-3xl font-extrabold text-blue-900">{nilai}</p>
-      {sub && <p className="mt-0.5 text-xs text-slate-500">{sub}</p>}
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* S5 — Lapisan penerbangan sipil (ADS-B) + penanda kapal belum aktif  */
+/* S5 — Lapisan penerbangan sipil (ADS-B) + penanda kapal belum aktif   */
 /* ------------------------------------------------------------------ */
 
 function formatAngka(nilai: number | null, satuan: string): string {
   return nilai === null ? "—" : `${nilai} ${satuan}`;
 }
 
-export function LapisanPenerbangan({ penerbangan }: { penerbangan: KonteksPenerbangan | null }) {
+export function LapisanPenerbangan({
+  penerbangan,
+}: {
+  penerbangan: KonteksPenerbangan | null;
+}) {
   return (
-    <section className="mb-6">
-      <div className="mb-2">
-        <h2 className="text-lg font-bold text-slate-900">Penerbangan sipil</h2>
+    <section className="rounded-md border border-slate-200 bg-white px-4 py-3">
+      <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 className="text-base font-bold text-slate-900">Penerbangan sipil</h2>
         {penerbangan && (
           <Provenans sumber={penerbangan.sumber} waktu={penerbangan.diambil_pada} />
         )}
-      </div>
+      </header>
 
       {penerbangan && (
         <>
-          {penerbangan.pesawat.length === 0 && (
+          {penerbangan.pesawat.length === 0 && penerbangan.jumlah === 0 && (
             <PanelDataTerakhir sebab={penerbangan.keterbatasan} />
           )}
+          {penerbangan.pesawat.length === 0 && penerbangan.jumlah > 0 && (
+            <p className="mt-2 text-xs text-slate-500">
+              daftar pesawat tidak disertakan pada respons ini, meskipun jumlahnya {penerbangan.jumlah}.
+            </p>
+          )}
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="rounded-lg border border-slate-200 bg-white p-4">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                pesawat sipil terpantau
-              </p>
-              <p className="mt-1 text-3xl font-extrabold text-blue-900">{penerbangan.jumlah}</p>
-              <p className="mt-0.5 text-xs text-slate-500">
-                disaring (militer/state): {penerbangan.disaring}
-              </p>
-            </div>
-
-            <div className="rounded-lg border border-slate-200 bg-white p-4">
-              <h3 className="text-sm font-bold text-slate-800">Daftar pesawat sipil</h3>
-              {penerbangan.pesawat.length === 0 ? (
-                <p className="mt-1 text-xs text-slate-500">
-                  Tidak ada pesawat sipil pada respons terakhir.
-                </p>
-              ) : (
-                <ul className="mt-2 max-h-56 divide-y divide-slate-100 overflow-auto">
-                  {penerbangan.pesawat.slice(0, 20).map((p) => (
-                    <li key={p.hex} className="py-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-sm font-semibold text-slate-800">
-                          {p.callsign ?? p.hex.toUpperCase()}
-                        </span>
-                        <span className="shrink-0 text-[11px] text-slate-400">
-                          {formatAngka(p.alt_ft, "ft")} · {formatAngka(p.kecepatan_kt, "kt")}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-400">
-                        {p.lat.toFixed(3)}, {p.lon.toFixed(3)}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+          <div className="mt-2 flex flex-wrap items-baseline gap-x-8 gap-y-1">
+            <p>
+              <span className="text-2xl font-extrabold leading-none text-blue-900">
+                {penerbangan.jumlah}
+              </span>{" "}
+              <span className="text-xs text-slate-500">pesawat sipil terpantau</span>
+            </p>
+            <p className="text-xs text-slate-500">
+              disaring (militer/state): {penerbangan.disaring}
+            </p>
           </div>
+
+          {penerbangan.pesawat.length > 0 && (
+            <ul className="mt-2 grid gap-x-6 sm:grid-cols-2">
+              {penerbangan.pesawat.slice(0, 12).map((p) => (
+                <li
+                  key={p.hex}
+                  className="flex items-baseline justify-between gap-3 border-t border-slate-100 py-1.5"
+                >
+                  <span className="font-mono text-xs font-semibold text-slate-800">
+                    {p.callsign ?? p.hex.toUpperCase()}
+                  </span>
+                  <span className="shrink-0 text-[11px] text-slate-500">
+                    {formatAngka(p.alt_ft, "ft")} · {formatAngka(p.kecepatan_kt, "kt")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {penerbangan.pesawat.length > 12 && (
+            <p className="mt-1 text-[11px] text-slate-500">
+              daftar dipotong: 12 dari {penerbangan.pesawat.length} pesawat ditampilkan.
+            </p>
+          )}
 
           <Keterbatasan daftar={penerbangan.keterbatasan} />
         </>
       )}
 
       {/* Penanda jujur: lapisan kapal (AIS) belum aktif. */}
-      <div className="mt-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3">
-        <p className="text-sm font-semibold text-slate-700">kapal: belum aktif</p>
-        <p className="mt-0.5 text-xs text-slate-500">
-          Lapisan lalu lintas kapal (AIS) belum aktif; menunggu kunci AISStream.
-        </p>
-      </div>
+      <p className="mt-2 text-xs text-slate-500">
+        <span className="font-semibold text-slate-600">kapal: belum aktif</span> — lapisan lalu
+        lintas kapal (AIS) belum aktif; menunggu kunci AISStream.
+      </p>
     </section>
   );
 }
@@ -427,84 +394,74 @@ export function LapisanDigest({
   onKirim?: () => void;
 }) {
   return (
-    <section className="mt-8">
-      <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
+    <section className="rounded-md border border-slate-200 bg-white px-4 py-3">
+      <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">Digest situasi</h2>
-          {digest && <Provenans sumber="digest konteks" waktu={digest.dibuat_pada} labelWaktu="disusun pada" />}
+          <h2 className="text-base font-bold text-slate-900">Digest situasi</h2>
+          {digest && (
+            <Provenans
+              sumber="digest konteks"
+              waktu={digest.dibuat_pada}
+              labelWaktu="disusun pada"
+            />
+          )}
         </div>
         <button
           type="button"
           onClick={onKirim}
           disabled={mengirim}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          className="rounded-md border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-900 hover:text-blue-900 disabled:opacity-50"
         >
           {mengirim ? "Menyusun…" : "Susun sekarang"}
         </button>
-      </div>
+      </header>
 
       {!digest ? (
-        <p className="text-sm text-slate-500">Digest belum disusun.</p>
+        <p className="mt-2 text-xs text-slate-500">Digest belum disusun.</p>
       ) : (
         <>
-          <div
-            className={`rounded-lg border p-3 ${
-              digest.ambang_terpenuhi
-                ? "border-amber-200 bg-amber-50"
-                : "border-slate-200 bg-slate-50"
-            }`}
-          >
-            <p className="text-sm font-bold text-slate-800">
-              {digest.ambang_terpenuhi
-                ? "Ambang terpenuhi — digest dikirim ke kanal pelaporan MIH"
-                : "Di bawah ambang — digest tidak dikirim"}
-            </p>
-            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-slate-600">
-              {digest.alasan_ambang.map((a, i) => (
-                <li key={i}>{a}</li>
-              ))}
-            </ul>
-          </div>
+          <p className="mt-2 text-xs font-semibold text-slate-800">
+            {digest.ambang_terpenuhi
+              ? "Ambang terpenuhi — digest dikirim ke kanal pelaporan MIH"
+              : "Di bawah ambang — digest tidak dikirim"}
+          </p>
+          <ul className="mt-1 space-y-0.5">
+            {digest.alasan_ambang.map((a, i) => (
+              <li key={i} className="text-[11px] text-slate-500">
+                <span aria-hidden className="text-slate-300">
+                  —{" "}
+                </span>
+                {a}
+              </li>
+            ))}
+          </ul>
 
           {digest.butir.length === 0 ? (
-            <p className="mt-3 text-xs text-slate-500">
-              Tidak ada butir digest pada siklus ini.
-            </p>
+            <p className="mt-2 text-xs text-slate-500">Tidak ada butir digest pada siklus ini.</p>
           ) : (
-            <ul className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+            <ul className="mt-2">
               {digest.butir.map((b, i) => (
-                <li key={i} className="p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold text-slate-800">{b.judul}</span>
-                    <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                <li key={i} className="border-t border-slate-100 py-2 first:border-t-0 first:pt-0">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-sm font-semibold leading-snug text-slate-800">
+                      {b.judul}
+                    </span>
+                    <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
                       {b.jenis}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-600">
-                    {b.ringkasan ?? "ringkasan belum tersedia (LLM tidak menjawab)"}
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+                    {b.ringkasan
+                      ? potong(b.ringkasan, 400)
+                      : "ringkasan belum tersedia (LLM tidak menjawab)"}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-slate-400">
+                  <p className="mt-0.5 text-[11px] text-slate-500">
                     sumber: {b.sumber} · <time dateTime={b.waktu}>{b.waktu}</time>
                   </p>
                 </li>
               ))}
             </ul>
           )}
-
-          <Keterbatasan daftar={digest.keterbatasan} />
-
-          <div className="mt-3 rounded-lg border border-slate-200 bg-white p-4">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">bukti</p>
-            <p className="mt-1 text-xs text-slate-600">
-              skema: <span className="font-mono">{digest.bukti.skema}</span>
-            </p>
-            <p className="mt-0.5 text-xs text-slate-600">
-              bukti.sha256:{" "}
-              <span className="font-mono" title={digest.bukti.sha256}>
-                {digest.bukti.sha256.slice(0, 16)}…
-              </span>
-            </p>
-          </div>
 
           {kirim && (
             <p
@@ -517,6 +474,16 @@ export function LapisanDigest({
                 : `tidak terkirim: ${kirim.alasan}`}
             </p>
           )}
+
+          <Keterbatasan daftar={digest.keterbatasan} />
+
+          <p className="mt-2 text-[11px] text-slate-500">
+            bukti.sha256:{" "}
+            <span className="font-mono text-slate-600" title={digest.bukti.sha256}>
+              {digest.bukti.sha256.slice(0, 16)}…
+            </span>{" "}
+            · skema: <span className="font-mono text-slate-600">{digest.bukti.skema}</span>
+          </p>
         </>
       )}
     </section>
@@ -530,6 +497,10 @@ export function LapisanDigest({
 export function KonteksSituasiView({
   bahaya,
   ringkasan,
+  berita = null,
+  provinsi = [],
+  memuatGaris = false,
+  galatGaris = null,
   penerbangan = null,
   digest = null,
   hasilKirim = null,
@@ -539,6 +510,10 @@ export function KonteksSituasiView({
 }: {
   bahaya: KonteksBahaya | null;
   ringkasan: KonteksRingkasan | null;
+  berita?: HasilBerita | null;
+  provinsi?: Provinsi[];
+  memuatGaris?: boolean;
+  galatGaris?: string | null;
   penerbangan?: KonteksPenerbangan | null;
   digest?: KonteksDigest | null;
   hasilKirim?: HasilKirimDigest | null;
@@ -548,184 +523,137 @@ export function KonteksSituasiView({
 }) {
   const butir = bahaya?.butir ?? [];
   const sumberGagal = butir.length === 0 && (bahaya?.keterbatasan.length ?? 0) > 0;
+  const keterbatasanGabungan = [
+    ...(bahaya?.keterbatasan ?? []),
+    ...(ringkasan?.keterbatasan ?? []),
+  ];
 
   return (
     <div className="pb-16">
-      <header className="mb-6">
-        <p className="text-xs font-bold uppercase tracking-wide text-amber-600">
-          Konteks Situasi
-        </p>
-        <h1 className="text-2xl font-extrabold text-slate-900">
-          Peta bahaya &amp; angka ringkasan
+      {/* ---- Kepala halaman: judul + chip ringkasan ---- */}
+      <header className="mb-8 border-b border-slate-200 pb-6">
+        <p className="text-xs font-bold uppercase tracking-wide text-blue-900">Konteks Situasi</p>
+        <h1 className="mt-1 text-3xl font-extrabold leading-tight text-slate-900">
+          Peta bahaya Indonesia &amp; angka ringkasan
         </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Gempa terkini dan peringatan cuaca dari sumber resmi, disertai label
-          sumber dan waktu ambil pada setiap blok data.
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-500">
+          Gempa, peringatan cuaca, penerbangan sipil, dan news wire dari sumber resmi. Setiap blok
+          data membawa label sumber dan waktu ambil apa adanya.
         </p>
+
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Chip
+            label="peringatan aktif"
+            nilai={ringkasan ? ringkasan.peringatan_aktif : "—"}
+            sumber={ringkasan?.sumber ?? bahaya?.sumber ?? "—"}
+            waktu={ringkasan?.diambil_pada ?? "—"}
+          />
+          <Chip
+            label="gempa M ≥ 5 (24 jam)"
+            nilai={ringkasan ? ringkasan.gempa_m5_24jam : "—"}
+            sumber={ringkasan?.sumber ?? bahaya?.sumber ?? "—"}
+            waktu={ringkasan?.diambil_pada ?? "—"}
+          />
+          <Chip
+            label="penerbangan aktif"
+            nilai={penerbangan ? penerbangan.jumlah : "—"}
+            sumber={penerbangan?.sumber ?? "—"}
+            waktu={penerbangan?.diambil_pada ?? "—"}
+          />
+          <Chip
+            label="feed berita"
+            nilai={berita ? berita.butir.length : "—"}
+            sumber={LABEL_SUMBER_WIRE}
+            waktu={berita?.diambil_pada ?? "—"}
+          />
+        </div>
+
+        {ringkasan?.terbaru && (
+          <p className="mt-4 text-xs leading-relaxed text-slate-600">
+            <span className="font-semibold text-slate-600">terbaru</span>:{" "}
+            {ringkasan.terbaru.wilayah} — {potong(ringkasan.terbaru.keterangan, 220)}{" "}
+            <span aria-hidden>·</span>{" "}
+            <time dateTime={ringkasan.terbaru.waktu} className="text-slate-500">
+              {ringkasan.terbaru.waktu}
+            </time>
+          </p>
+        )}
       </header>
 
       {galat.length > 0 && (
-        <div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4">
-          <p className="text-sm font-bold text-red-700">
+        <div className="mb-6 rounded-md border border-slate-200 bg-white px-4 py-3">
+          <p className="text-sm font-semibold text-slate-800">
             Sebagian permintaan ke server gagal
           </p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-red-700">
+          <ul className="mt-1 space-y-0.5">
             {galat.map((g, i) => (
-              <li key={i}>{g}</li>
+              <li key={i} className="text-xs text-slate-500">
+                <span aria-hidden className="text-slate-300">
+                  —{" "}
+                </span>
+                {g}
+              </li>
             ))}
           </ul>
         </div>
       )}
 
-      {/* ---- Blok 1: bahaya (peta + butir) ---- */}
-      <section className="mb-6">
-        <div className="mb-2">
-          <h2 className="text-lg font-bold text-slate-900">Bahaya terkini</h2>
-          {bahaya && (
-            <Provenans sumber={bahaya.sumber} waktu={bahaya.diambil_pada} />
-          )}
+      {/* ---- Badan: peta dominan + kolom kanan sempit ---- */}
+      <div className="grid gap-6 lg:grid-cols-12">
+        <div className="space-y-6 lg:col-span-8">
+          {sumberGagal && <PanelDataTerakhir sebab={bahaya!.keterbatasan} />}
+
+          <PetaKonteks
+            butir={butir}
+            pesawat={penerbangan?.pesawat ?? []}
+            provinsi={provinsi}
+            memuatGaris={memuatGaris}
+            galatGaris={galatGaris}
+            sumber={bahaya?.sumber}
+            diambilPada={bahaya?.diambil_pada}
+          />
+
+          {/* Baris keterbatasan tenang + catatan bukti */}
+          <section className="rounded-md border border-slate-200 bg-white px-4 py-3">
+            <Keterbatasan daftar={keterbatasanGabungan} rapat />
+            {!bahaya && !ringkasan ? (
+              <p className="text-xs text-slate-500">Memuat konteks situasi…</p>
+            ) : null}
+            {ringkasan && (
+              <p className="mt-2 text-[11px] text-slate-500">
+                <span className="font-semibold text-slate-600">bukti</span> · skema:{" "}
+                <span className="font-mono text-slate-600">{ringkasan.bukti.skema}</span> ·
+                bukti.sha256:{" "}
+                <span className="font-mono text-slate-600" title={ringkasan.bukti.sha256}>
+                  {ringkasan.bukti.sha256.slice(0, 16)}…
+                </span>{" "}
+                · dihitung pada{" "}
+                <time dateTime={ringkasan.dihitung_pada} className="text-slate-600">
+                  {ringkasan.dihitung_pada}
+                </time>
+              </p>
+            )}
+          </section>
+
+          <LapisanPenerbangan penerbangan={penerbangan} />
         </div>
 
-        {sumberGagal && <PanelDataTerakhir sebab={bahaya!.keterbatasan} />}
-
-        {bahaya && (
-          <>
-            <div className="grid gap-4 lg:grid-cols-2">
-              <PetaBahaya butir={butir} />
-              <div className="flex flex-col gap-4">
-                <PenandaWilayah butir={butir} />
-
-                <div className="rounded-lg border border-slate-200 bg-white p-4">
-                  <h3 className="text-sm font-bold text-slate-800">
-                    Butir bahaya terbaru
-                  </h3>
-                  {butir.length === 0 ? (
-                    <p className="mt-1 text-xs text-slate-500">
-                      Tidak ada butir bahaya pada respons terakhir.
-                    </p>
-                  ) : (
-                    <ul className="mt-2 divide-y divide-slate-100">
-                      {butir.slice(0, 8).map((b) => (
-                        <li key={b.id} className="py-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-semibold text-slate-800">
-                              {b.wilayah || "(wilayah tidak disebutkan)"}
-                            </span>
-                            <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                              {b.jenis === "gempa" ? "gempa" : "peringatan cuaca"}
-                            </span>
-                          </div>
-                          <p className="mt-0.5 text-xs text-slate-600">
-                            {b.keterangan}
-                          </p>
-                          <time
-                            dateTime={b.waktu}
-                            className="mt-0.5 block text-[11px] text-slate-400"
-                          >
-                            {b.waktu}
-                          </time>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <Keterbatasan daftar={bahaya.keterbatasan} />
-          </>
-        )}
-      </section>
-
-      {/* ---- Blok 2: angka ringkasan ---- */}
-      {ringkasan && (
-        <section>
-          <div className="mb-2">
-            <h2 className="text-lg font-bold text-slate-900">Angka ringkasan</h2>
-            <Provenans
-              sumber={ringkasan.sumber}
-              waktu={ringkasan.diambil_pada}
-              labelWaktu="waktu ambil sumber"
-            />
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Angka
-              label="gempa M ≥ 5 (24 jam)"
-              nilai={ringkasan.gempa_m5_24jam}
-              sub="magnitudo ≥ 5 dalam 24 jam terakhir"
-            />
-            <Angka
-              label="peringatan aktif"
-              nilai={ringkasan.peringatan_aktif}
-              sub="peringatan cuaca aktif"
-            />
-            <div className="rounded-lg border border-slate-200 bg-white p-4">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                terbaru
-              </p>
-              {ringkasan.terbaru ? (
-                <>
-                  <p className="mt-1 text-sm font-semibold text-slate-800">
-                    {ringkasan.terbaru.wilayah}
-                  </p>
-                  <p className="text-xs text-slate-600">
-                    {ringkasan.terbaru.keterangan}
-                  </p>
-                  <time
-                    dateTime={ringkasan.terbaru.waktu}
-                    className="mt-0.5 block text-[11px] text-slate-400"
-                  >
-                    {ringkasan.terbaru.waktu}
-                  </time>
-                </>
-              ) : (
-                <p className="mt-1 text-xs text-slate-500">
-                  Belum ada butir terbaru.
-                </p>
-              )}
-            </div>
-          </div>
-
-          <Keterbatasan daftar={ringkasan.keterbatasan} />
-
-          <div className="mt-3 rounded-lg border border-slate-200 bg-white p-4">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-              bukti
-            </p>
-            <p className="mt-1 text-xs text-slate-600">
-              skema: <span className="font-mono">{ringkasan.bukti.skema}</span>
-            </p>
-            <p className="mt-0.5 text-xs text-slate-600">
-              bukti.sha256:{" "}
-              <span className="font-mono" title={ringkasan.bukti.sha256}>
-                {ringkasan.bukti.sha256.slice(0, 16)}…
-              </span>
-            </p>
-          </div>
-        </section>
-      )}
-
-      {/* ---- Blok 3: lapisan penerbangan sipil + penanda kapal ---- */}
-      <LapisanPenerbangan penerbangan={penerbangan} />
-
-      {/* ---- Blok 4: digest berambang + tombol manual ---- */}
-      <LapisanDigest
-        digest={digest}
-        kirim={hasilKirim}
-        mengirim={mengirimDigest}
-        onKirim={onKirimDigest}
-      />
-
-      {!bahaya && !ringkasan && galat.length === 0 && (
-        <p className="text-sm text-slate-500">Memuat konteks situasi…</p>
-      )}
+        <div className="space-y-6 lg:col-span-4">
+          <PanelBerita berita={berita} />
+          <LapisanDigest
+            digest={digest}
+            kirim={hasilKirim}
+            mengirim={mengirimDigest}
+            onKirim={onKirimDigest}
+          />
+        </div>
+      </div>
     </div>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* Halaman: ambil kedua endpoint, teruskan apa adanya                    */
+/* Halaman: ambil semua endpoint, teruskan apa adanya                    */
 /* ------------------------------------------------------------------ */
 
 async function ambilJson<T>(jalur: string): Promise<T> {
@@ -737,28 +665,33 @@ async function ambilJson<T>(jalur: string): Promise<T> {
 export default function KonteksSituasi() {
   const [bahaya, setBahaya] = useState<KonteksBahaya | null>(null);
   const [ringkasan, setRingkasan] = useState<KonteksRingkasan | null>(null);
+  const [berita, setBerita] = useState<HasilBerita | null>(null);
   const [penerbangan, setPenerbangan] = useState<KonteksPenerbangan | null>(null);
   const [digest, setDigest] = useState<KonteksDigest | null>(null);
   const [hasilKirim, setHasilKirim] = useState<HasilKirimDigest | null>(null);
   const [mengirimDigest, setMengirimDigest] = useState(false);
   const [galat, setGalat] = useState<string[]>([]);
   const [memuat, setMemuat] = useState(true);
+  const peta = usePetaIndonesia();
 
   useEffect(() => {
     let batal = false;
     Promise.allSettled([
       ambilJson<KonteksBahaya>("/api/konteks/bahaya"),
       ambilJson<KonteksRingkasan>("/api/konteks/ringkasan"),
+      ambilJson<HasilBerita>("/api/konteks/berita"),
       ambilJson<KonteksPenerbangan>("/api/konteks/penerbangan"),
       ambilJson<KonteksDigest>("/api/konteks/digest"),
     ])
-      .then(([b, r, p, d]) => {
+      .then(([b, r, n, p, d]) => {
         if (batal) return;
         const pesan: string[] = [];
         if (b.status === "fulfilled") setBahaya(b.value);
         else pesan.push(`bahaya: ${b.reason instanceof Error ? b.reason.message : String(b.reason)}`);
         if (r.status === "fulfilled") setRingkasan(r.value);
         else pesan.push(`ringkasan: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`);
+        if (n.status === "fulfilled") setBerita(n.value);
+        else pesan.push(`berita: ${n.reason instanceof Error ? n.reason.message : String(n.reason)}`);
         if (p.status === "fulfilled") setPenerbangan(p.value);
         else pesan.push(`penerbangan: ${p.reason instanceof Error ? p.reason.message : String(p.reason)}`);
         if (d.status === "fulfilled") setDigest(d.value);
@@ -795,7 +728,7 @@ export default function KonteksSituasi() {
     }
   }
 
-  if (memuat && !bahaya && !ringkasan && !penerbangan) {
+  if (memuat && !bahaya && !ringkasan && !berita && !penerbangan) {
     return <p className="text-sm text-slate-500">Memuat konteks situasi…</p>;
   }
 
@@ -803,6 +736,10 @@ export default function KonteksSituasi() {
     <KonteksSituasiView
       bahaya={bahaya}
       ringkasan={ringkasan}
+      berita={berita}
+      provinsi={peta.provinsi}
+      memuatGaris={peta.memuat}
+      galatGaris={peta.galat}
       penerbangan={penerbangan}
       digest={digest}
       hasilKirim={hasilKirim}
