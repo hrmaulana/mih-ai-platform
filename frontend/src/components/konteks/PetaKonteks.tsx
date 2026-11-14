@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   BINGKAI,
   LEBAR,
@@ -100,12 +100,24 @@ export function PetaKonteks({
   const [terpilih, setTerpilih] = useState<PenandaPeta | null>(null);
   const [ubinAktif, setUbinAktif] = useState(false);
   const [ubinGagal, setUbinGagal] = useState(false);
+  const [ubinTermuat, setUbinTermuat] = useState(0);
 
   const gempa = useMemo(() => penandaGempa(butir), [butir]);
   const cuaca = useMemo(() => penandaCuaca(butir, provinsi), [butir, provinsi]);
   const pesawatPenanda = useMemo(() => penandaPesawat(pesawat), [pesawat]);
   const pesisir = useMemo(() => pathSeluruhProvinsi(provinsi), [provinsi]);
   const ubin = useMemo(() => (ubinAktif && !ubinGagal ? ubinOsm(5) : []), [ubinAktif, ubinGagal]);
+
+  // Ubin OSM opsional: bila tak satu pun ubin termuat dalam 8 detik (jaringan
+  // memblokir/menggantung, tanpa memicu onError), lapisan dianggap gagal dan
+  // peta garis wilayah tetap dipakai — tidak ada penantian tanpa akhir.
+  useEffect(() => {
+    if (!ubinAktif || ubinGagal) return;
+    const t = setTimeout(() => {
+      if (ubinTermuat === 0) setUbinGagal(true);
+    }, 8000);
+    return () => clearTimeout(t);
+  }, [ubinAktif, ubinGagal, ubinTermuat]);
 
   const terlihat: PenandaPeta[] = [
     ...(lapisan.gempa ? gempa : []),
@@ -161,6 +173,7 @@ export function PetaKonteks({
             type="button"
             onClick={() => {
               setUbinGagal(false);
+              setUbinTermuat(0);
               setUbinAktif((lama) => !lama);
             }}
             aria-pressed={ubinAktif && !ubinGagal}
@@ -220,6 +233,7 @@ export function PetaKonteks({
               height={u.tinggi}
               opacity={0.55}
               preserveAspectRatio="none"
+              onLoad={() => setUbinTermuat((n) => n + 1)}
               onError={() => setUbinGagal(true)}
             />
           ))}
