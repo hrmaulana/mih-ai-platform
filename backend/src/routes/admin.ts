@@ -11,6 +11,18 @@ import { config } from "../config";
 
 const router = Router();
 
+/**
+ * Ganti spasi non-putus (entitas `&nbsp;` atau karakter U+00A0) dengan spasi biasa.
+ *
+ * Alasan: `&nbsp;` tidak boleh diputus oleh browser. Kalau seluruh paragraf
+ * memakainya (biasa terjadi saat menempel dari Word/Google Docs), browser tidak
+ * punya titik putus baris sehingga memecah kata di tengah (mis. "k ebijakan")
+ * atau — bila CSS-nya normal — membuat paragraf melebar keluar layar.
+ */
+function bersihkanSpasiNonPutus(teks: string): string {
+  return teks.replace(/&nbsp;/gi, " ").replace(/\u00a0/g, " ");
+}
+
 // ---- users ----
 router.get("/users", requireAdmin, async (_req, res) => {
   const { rows } = await pool.query(
@@ -243,7 +255,7 @@ router.post("/content", requireAdmin, async (req, res) => {
         String(body.date ?? today),
         // Tanggal terbit: dipakai untuk urutan & tampilan. Bila kosong, pakai tanggal hari ini.
         body.published_date ? String(body.published_date).slice(0, 10) : today,
-        String(body.content ?? ""),
+        bersihkanSpasiNonPutus(String(body.content ?? "")),
         String(body.document_url ?? ""),
         String(body.document_name ?? ""),
         toArray(body.gallery),
@@ -280,7 +292,8 @@ router.put("/content/:id", requireAdmin, async (req, res) => {
       body.published_date !== undefined
         ? (body.published_date ? String(body.published_date).slice(0, 10) : null)
         : prev.published_date,
-    content: body.content !== undefined ? String(body.content) : prev.content,
+    content:
+      body.content !== undefined ? bersihkanSpasiNonPutus(String(body.content)) : prev.content,
     document_url: body.document_url !== undefined ? String(body.document_url) : prev.document_url,
     document_name: body.document_name !== undefined ? String(body.document_name) : prev.document_name,
     gallery: body.gallery !== undefined ? toArray(body.gallery) : prev.gallery,

@@ -1151,9 +1151,18 @@ button {
    Mencegah "melebar": teks tanpa spasi (URL panjang), tabel dari paste
    Word/Google Docs, blok kode, dan embed. */
 .article-content {
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  /* Jaring pengaman: hanya aktif kalau ada "kata" yang benar-benar tidak muat
+     (mis. URL panjang, atau teks yang salah memakai &nbsp; sebagai spasi).
+     Teks normal tidak terpengaruh — kata tetap dipindah utuh ke baris berikutnya.
+     JANGAN pakai `overflow-wrap: anywhere`: ia mengubah perhitungan lebar minimum
+     sehingga kata biasa ikut terpotong (mis. "k ebijakan"). */
+  overflow-wrap: break-word;
   min-width: 0;
+}
+
+/* Tautan panjang (URL) — di sini pemecahan memang diperlukan */
+.article-content a {
+  overflow-wrap: break-word;
 }
 
 .article-content table {
@@ -1176,7 +1185,7 @@ button {
   max-width: 100%;
   overflow-x: auto;
   white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: break-word;
   background: var(--slate-100, #f1f5f9);
   border-radius: var(--radius-md, 14px);
   padding: 0.15em 0.4em;
