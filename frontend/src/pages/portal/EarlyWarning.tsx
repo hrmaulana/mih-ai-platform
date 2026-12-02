@@ -516,10 +516,10 @@ export default function EarlyWarning() {
         <div className="mb-6 flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-extrabold text-slate-900">
-              Early Warning Dashboard
+              Pemantauan Media
             </h1>
             <p className="text-sm text-slate-500">
-              Pemantauan berita dengan early warning + scoring PKPN 3-axis
+              Pemantauan isu & sentimen media dengan skor relevansi dan klaster PKPN
             </p>
           </div>
           {meta && (

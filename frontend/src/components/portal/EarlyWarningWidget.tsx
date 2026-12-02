@@ -106,7 +106,7 @@ export default function EarlyWarningWidget() {
       {/* Header */}
       <div className="mb-4 flex items-center justify-between">
         <h3 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-          Early Warning
+          Pemantauan Media
         </h3>
         <Link
           to="/dashboard/early-warning"

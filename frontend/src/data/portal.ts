@@ -733,7 +733,7 @@ export const portalMenus: PortalMenuItem[] = [
     status: "private",
     children: [
       ...dashboards.map((d) => ({ name: d.title, path: "/dashboard/" + d.slug })),
-      { name: "🛰️ Early Warning", path: "/dashboard/early-warning" },
+      { name: "🛰️ Pemantauan Media", path: "/dashboard/early-warning" },
     ],
   },
 ];
