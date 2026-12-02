@@ -712,7 +712,8 @@ export const portalMenus: PortalMenuItem[] = [
     children: [
       { name: "Berita", path: "/berita" },
       { name: "Publikasi", path: "/publikasi" },
-      { name: "Renstra PMP 2025–2029", path: "/renstra-pmp" },
+      // "Renstra PMP 2025–2029" disembunyikan dari menu atas permintaan
+      // (rute /renstra-pmp tetap ada agar tautan lama tidak mati)
       { name: "Renstra Digital", path: "/renstra-digital" }
     ],
   },
