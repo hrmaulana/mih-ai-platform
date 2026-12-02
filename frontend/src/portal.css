@@ -1320,3 +1320,99 @@ button {
   border: 1px solid var(--slate-200);
   background: white;
 }
+
+/* ─────────────────────────────────────────────────────────────
+   Profil Unit Kerja — perbaikan tampilan.
+   Tailwind Preflight menghapus `list-style` pada ul/ol dan
+   `font-weight` pada h1–h6, sehingga sub judul tidak bold dan
+   daftar fungsi kehilangan penanda. Aturan di bawah
+   mengembalikannya, khusus di area konten profil.
+   ───────────────────────────────────────────────────────────── */
+
+.profil-isi .profil-blok + .profil-blok {
+  margin-top: 36px;
+}
+
+/* Sub judul: tebal + aksen garis biru di kiri */
+.profil-isi .profil-subjudul {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--slate-900);
+}
+
+.profil-isi .profil-subjudul::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 4px;
+  height: 22px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--blue-800), var(--blue-100));
+}
+
+.profil-isi .profil-paragraf {
+  margin: 0;
+  font-size: 1.03rem;
+  line-height: 1.85;
+  color: var(--slate-700);
+}
+
+/* Kalimat pengantar sebelum daftar fungsi */
+.profil-isi .profil-daftar > p:first-child {
+  margin: 0 0 14px;
+  font-size: 0.98rem;
+  line-height: 1.7;
+  color: var(--slate-600);
+}
+
+/* Daftar fungsi -> penanda nomor bulat */
+.profil-isi .profil-daftar ul,
+.profil-isi .profil-daftar ol {
+  list-style: none;
+  counter-reset: fungsi;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.profil-isi .profil-daftar li {
+  counter-increment: fungsi;
+  position: relative;
+  padding-left: 46px;
+  font-size: 1rem;
+  line-height: 1.75;
+  color: var(--slate-700);
+}
+
+.profil-isi .profil-daftar li::before {
+  content: counter(fungsi);
+  position: absolute;
+  left: 0;
+  top: 2px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--blue-100);
+  color: var(--blue-900);
+  font-size: 0.82rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 640px) {
+  .profil-isi .profil-daftar li {
+    padding-left: 38px;
+  }
+  .profil-isi .profil-daftar li::before {
+    width: 24px;
+    height: 24px;
+    font-size: 0.76rem;
+  }
+}

@@ -129,15 +129,15 @@ export default function PortalUnit({
           ))}
         </aside>
         <article className="card">
-          <div className="card-body" style={{ padding: 40 }}>
-            <h2 style={{ marginTop: 0, color: "var(--slate-900)", borderBottom: "2px solid var(--slate-100)", paddingBottom: 12 }}>
-              Tugas Utama Unit Kerja
-            </h2>
-            <p style={{ lineHeight: 1.9, fontSize: "1.05rem", marginBottom: 32 }}>{unit.tugasUnitKerjaId}</p>
-            <h2 style={{ marginTop: 40, color: "var(--slate-900)", borderBottom: "2px solid var(--slate-100)", paddingBottom: 12 }}>
-              Fungsi Unit Kerja
-            </h2>
-            <div style={{ lineHeight: 1.9, fontSize: "1.05rem" }} dangerouslySetInnerHTML={{ __html: unit.fungsiUnitKerjaId }} />
+          <div className="card-body profil-isi" style={{ padding: 40 }}>
+            <section className="profil-blok">
+              <h2 className="profil-subjudul">Tugas Utama Unit Kerja</h2>
+              <p className="profil-paragraf">{unit.tugasUnitKerjaId}</p>
+            </section>
+            <section className="profil-blok">
+              <h2 className="profil-subjudul">Fungsi Unit Kerja</h2>
+              <div className="profil-daftar" dangerouslySetInnerHTML={{ __html: unit.fungsiUnitKerjaId }} />
+            </section>
             <div style={{ marginTop: 32, paddingTop: 20, borderTop: "1px dashed var(--slate-200)" }}>
               <Link to={`/profil/pimpinan/${unit.slug}`} className="button primary" style={{ minHeight: 38, fontSize: "0.9rem" }}>
                 Lihat Profil Pimpinan Unit ➔
