@@ -1416,3 +1416,68 @@ button {
     font-size: 0.76rem;
   }
 }
+
+/* ─────────────────────────────────────────────────────────────
+   Profil Pimpinan — sub judul (h3) tebal + penanda daftar.
+   Sama seperti profil unit: Tailwind Preflight menghapus
+   `list-style` (ul/ol) dan `font-weight` (h1–h6).
+   ───────────────────────────────────────────────────────────── */
+
+.profil-pimpinan h3 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 28px 0 14px;
+  font-size: 1.08rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--slate-900);
+}
+
+.profil-pimpinan h3::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 4px;
+  height: 20px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--blue-800), var(--blue-100));
+}
+
+/* Daftar (mis. Penghargaan) -> bullet bulat biru */
+.profil-pimpinan ul,
+.profil-pimpinan ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.profil-pimpinan li {
+  position: relative;
+  padding-left: 26px;
+  line-height: 1.75;
+  color: var(--slate-700);
+}
+
+.profil-pimpinan li::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 0.62em;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--blue-800);
+}
+
+/* Paragraf biografi: beri sedikit jarak antar blok */
+.profil-pimpinan p {
+  margin: 0 0 14px;
+}
+
+@media (max-width: 640px) {
+  .profil-pimpinan li {
+    padding-left: 22px;
+  }
+}

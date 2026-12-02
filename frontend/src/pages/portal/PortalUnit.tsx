@@ -88,6 +88,7 @@ export default function PortalUnit({
                 </a>
               </div>
               <div
+                className="profil-pimpinan"
                 style={{
                   lineHeight: 1.9,
                   fontSize: "1.05rem",
