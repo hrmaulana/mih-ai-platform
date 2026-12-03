@@ -85,6 +85,10 @@ jobs:
         with:
           name: frontend-dist-${{ needs.build-frontend-artifact.outputs.sha }}
           path: ${{ runner.temp }}/mih-frontend-${{ needs.build-frontend-artifact.outputs.sha }}
+      - name: Terapkan migrasi DB (aksi terpisah, idempoten)
+        env:
+          MIH_OFFICE_DEPLOY_ENABLED: ${{ vars.MIH_OFFICE_DEPLOY_ENABLED }}
+        run: bash scripts/migrate-office.sh --apply
       - name: Deploy guarded exact revision
         env:
           MIH_OFFICE_DEPLOY_ENABLED: ${{ vars.MIH_OFFICE_DEPLOY_ENABLED }}
