@@ -45,6 +45,8 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-mih}:${POSTGRES_PASSWORD:-mih}@db:5432/${POSTGRES_DB:-mih}
       DATA_DIR: /data
       TRADING_ECONOMICS_KEY: ${TRADING_ECONOMICS_KEY:-}
+      # Ringkasan LLM digest: bawaan MATI (0) selama kunci OpenRouter belum ada.
+      KONTEKS_RINGKASAN_LLM: ${KONTEKS_RINGKASAN_LLM:-0}
     volumes:
       - appdata:/data
     depends_on:

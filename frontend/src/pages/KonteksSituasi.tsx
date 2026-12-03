@@ -130,14 +130,16 @@ export { Provenans } from "../components/konteks/Provenans";
 export function Keterbatasan({ daftar, rapat = false }: { daftar: string[]; rapat?: boolean }) {
   if (daftar.length === 0) return null;
   return (
-    <div className={rapat ? undefined : "mt-3"}>
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-        keterbatasan
-      </p>
-      <ul className="mt-1 space-y-0.5">
+    <div className={rapat ? undefined : "m3-stack"} style={rapat ? undefined : { gap: 4 }}>
+      <p className="m3-label">keterbatasan</p>
+      <ul className="m3-list" style={{ margin: 0 }}>
         {daftar.map((k, i) => (
-          <li key={i} className="text-xs leading-relaxed text-slate-500">
-            <span aria-hidden className="text-slate-300">
+          <li
+            key={i}
+            className="m3-meta"
+            style={{ padding: 0, borderTop: 0, lineHeight: "20px" }}
+          >
+            <span aria-hidden className="text-slate-400">
               —{" "}
             </span>
             {k}
@@ -154,18 +156,15 @@ export function Keterbatasan({ daftar, rapat = false }: { daftar: string[]; rapa
 
 export function PanelDataTerakhir({ sebab }: { sebab: string[] }) {
   return (
-    <div
-      role="status"
-      className="rounded-md border border-slate-200 bg-white px-4 py-3"
-    >
-      <h3 className="text-sm font-bold text-slate-900">
-        data terakhir · sumber tidak dapat dijangkau
-      </h3>
-      <p className="mt-1 text-xs text-slate-500">
+    <div role="status" className="m3-card" style={{ padding: 16 }}>
+      <h3 className="m3-title">data terakhir · sumber tidak dapat dijangkau</h3>
+      <p className="m3-body" style={{ marginTop: 8 }}>
         Halaman tidak menampilkan data baru. Angka dan keterangan di bawah berasal dari data
         terakhir yang tersedia sampai sumber kembali hidup.
       </p>
-      <Keterbatasan daftar={sebab} rapat />
+      <div style={{ marginTop: 12 }}>
+        <Keterbatasan daftar={sebab} rapat />
+      </div>
     </div>
   );
 }
@@ -186,13 +185,15 @@ function Chip({
   waktu: string;
 }) {
   return (
-    <div className="rounded-md border border-slate-200 bg-white px-4 py-3">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</p>
-      <p className="mt-1 text-2xl font-extrabold leading-none text-blue-900">{nilai}</p>
-      <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
-        <span className="font-semibold text-slate-600">sumber</span>: {sumber}
+    <div className="m3-card" style={{ padding: "12px 16px" }}>
+      <p className="m3-label">{label}</p>
+      <p className="m3-figure" style={{ marginTop: 4 }}>
+        {nilai}
+      </p>
+      <p className="m3-meta" style={{ marginTop: 8 }}>
+        <span className="font-medium">sumber</span>: {sumber}
         <span aria-hidden> · </span>
-        <span className="font-semibold text-slate-600">waktu ambil</span>:{" "}
+        <span className="font-medium">waktu ambil</span>:{" "}
         <time dateTime={waktu}>{waktu}</time>
       </p>
     </div>
@@ -214,20 +215,22 @@ function potong(teks: string, maks: number): string {
 function ItemBerita({ artikel }: { artikel: ArtikelBerita }) {
   const waktu = artikel.terbit_pada ?? "waktu terbit tidak disebutkan";
   return (
-    <li className="border-t border-slate-100 py-2 first:border-t-0 first:pt-0">
+    <li>
       {artikel.tautan ? (
         <a
           href={artikel.tautan}
           target="_blank"
           rel="noreferrer"
-          className="text-sm font-semibold leading-snug text-blue-900 hover:underline"
+          className="m3-item-title m3-link"
         >
           {artikel.judul}
         </a>
       ) : (
-        <span className="text-sm font-semibold leading-snug text-slate-800">{artikel.judul}</span>
+        <span className="m3-item-title" style={{ display: "block" }}>
+          {artikel.judul}
+        </span>
       )}
-      <p className="mt-0.5 text-[11px] text-slate-500">
+      <p className="m3-meta" style={{ marginTop: 4 }}>
         {artikel.sumber} · <time dateTime={artikel.terbit_pada ?? undefined}>{waktu}</time>
         {artikel.topik && artikel.topik !== "lain" ? ` · topik: ${artikel.topik}` : ""}
       </p>
@@ -237,16 +240,23 @@ function ItemBerita({ artikel }: { artikel: ArtikelBerita }) {
 
 function KelompokBerita({ judul, daftar }: { judul: string; daftar: ArtikelBerita[] }) {
   return (
-    <section className="mt-3 first:mt-0">
-      <h3 className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-        {judul} <span className="font-normal text-slate-400">({daftar.length})</span>
+    <section>
+      <h3 className="m3-label">
+        {judul} <span className="font-normal">({daftar.length})</span>
       </h3>
       {daftar.length === 0 ? (
-        <p className="mt-1 text-xs text-slate-500">tidak ada butir</p>
+        <p className="m3-meta" style={{ marginTop: 4 }}>
+          tidak ada butir
+        </p>
       ) : (
         // Daftar digulir di dalam panel (bukan memanjangkan halaman) supaya
         // kolom kanan tetap ringkas dan seimbang dengan peta.
-        <ul className="mt-1 max-h-72 overflow-auto pr-1">
+        <ul
+          className="m3-list m3-list-scroll"
+          style={{ marginTop: 4 }}
+          tabIndex={0}
+          aria-label={`${judul}: daftar berita (dapat digulir)`}
+        >
           {daftar.map((a) => (
             <ItemBerita key={a.id} artikel={a} />
           ))}
@@ -263,36 +273,41 @@ export function PanelBerita({ berita }: { berita: HasilBerita | null }) {
   const BATAS_PER_KELOMPOK = 6;
 
   return (
-    <section className="rounded-md border border-slate-200 bg-white px-4 py-3">
-      <header>
-        <h2 className="text-base font-bold text-slate-900">Berita</h2>
-        {berita ? (
-          <Provenans sumber={LABEL_SUMBER_WIRE} waktu={berita.diambil_pada} />
-        ) : (
-          <p className="text-[11px] text-slate-500">memuat…</p>
-        )}
+    <section className="m3-card" aria-labelledby="panel-berita-judul">
+      <header className="m3-card-head">
+        <div>
+          <h2 className="m3-title" id="panel-berita-judul">
+            Berita
+          </h2>
+          {berita ? (
+            <Provenans sumber={LABEL_SUMBER_WIRE} waktu={berita.diambil_pada} />
+          ) : (
+            <p className="m3-meta">memuat…</p>
+          )}
+        </div>
+        <span className="m3-chip m3-num">{butir.length} butir</span>
       </header>
 
-      {berita && butir.length === 0 && (
-        <p className="mt-2 text-xs text-slate-500">
-          tidak ada berita aktif pada respons terakhir.
-        </p>
-      )}
+      <div className="m3-card-body">
+        {berita && butir.length === 0 && (
+          <p className="m3-body">tidak ada berita aktif pada respons terakhir.</p>
+        )}
 
-      {berita && butir.length > 0 && (
-        <>
-          <KelompokBerita judul="Kanal resmi" daftar={kanalResmi.slice(0, BATAS_PER_KELOMPOK)} />
-          <KelompokBerita judul="Media" daftar={media.slice(0, BATAS_PER_KELOMPOK)} />
-          {butir.length > 2 * BATAS_PER_KELOMPOK && (
-            <p className="mt-2 text-[11px] text-slate-500">
-              menampilkan {Math.min(butir.length, 2 * BATAS_PER_KELOMPOK)} dari {butir.length} butir
-              terbaru.
-            </p>
-          )}
-        </>
-      )}
+        {berita && butir.length > 0 && (
+          <>
+            <KelompokBerita judul="Kanal resmi" daftar={kanalResmi.slice(0, BATAS_PER_KELOMPOK)} />
+            <KelompokBerita judul="Media" daftar={media.slice(0, BATAS_PER_KELOMPOK)} />
+            {butir.length > 2 * BATAS_PER_KELOMPOK && (
+              <p className="m3-meta">
+                menampilkan {Math.min(butir.length, 2 * BATAS_PER_KELOMPOK)} dari {butir.length}{" "}
+                butir terbaru.
+              </p>
+            )}
+          </>
+        )}
 
-      {berita && <Keterbatasan daftar={berita.keterbatasan} />}
+        {berita && <Keterbatasan daftar={berita.keterbatasan} />}
+      </div>
     </section>
   );
 }
@@ -311,70 +326,86 @@ export function LapisanPenerbangan({
   penerbangan: KonteksPenerbangan | null;
 }) {
   return (
-    <section className="rounded-md border border-slate-200 bg-white px-4 py-3">
-      <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 className="text-base font-bold text-slate-900">Penerbangan sipil</h2>
+    <section className="m3-card" aria-labelledby="panel-penerbangan-judul">
+      <header className="m3-card-head">
+        <div>
+          <h2 className="m3-title" id="panel-penerbangan-judul">
+            Penerbangan sipil
+          </h2>
+          {penerbangan && (
+            <Provenans sumber={penerbangan.sumber} waktu={penerbangan.diambil_pada} />
+          )}
+        </div>
         {penerbangan && (
-          <Provenans sumber={penerbangan.sumber} waktu={penerbangan.diambil_pada} />
+          <span className="m3-chip m3-num">{penerbangan.jumlah} pesawat</span>
         )}
       </header>
 
-      {penerbangan && (
-        <>
-          {penerbangan.pesawat.length === 0 && penerbangan.jumlah === 0 && (
-            <PanelDataTerakhir sebab={penerbangan.keterbatasan} />
-          )}
-          {penerbangan.pesawat.length === 0 && penerbangan.jumlah > 0 && (
-            <p className="mt-2 text-xs text-slate-500">
-              daftar pesawat tidak disertakan pada respons ini, meskipun jumlahnya {penerbangan.jumlah}.
-            </p>
-          )}
+      <div className="m3-card-body">
+        {penerbangan && (
+          <>
+            {penerbangan.pesawat.length === 0 && penerbangan.jumlah === 0 && (
+              <PanelDataTerakhir sebab={penerbangan.keterbatasan} />
+            )}
+            {penerbangan.pesawat.length === 0 && penerbangan.jumlah > 0 && (
+              <p className="m3-body">
+                daftar pesawat tidak disertakan pada respons ini, meskipun jumlahnya{" "}
+                {penerbangan.jumlah}.
+              </p>
+            )}
 
-          <div className="mt-2 flex flex-wrap items-baseline gap-x-8 gap-y-1">
-            <p>
-              <span className="text-2xl font-extrabold leading-none text-blue-900">
-                {penerbangan.jumlah}
-              </span>{" "}
-              <span className="text-xs text-slate-500">pesawat sipil terpantau</span>
-            </p>
-            <p className="text-xs text-slate-500">
-              disaring (militer/state): {penerbangan.disaring}
-            </p>
-          </div>
+            <div className="m3-row" style={{ gap: "8px 32px", alignItems: "baseline" }}>
+              <p className="m3-row" style={{ gap: 8, alignItems: "baseline" }}>
+                <span className="m3-figure">{penerbangan.jumlah}</span>
+                <span className="m3-body">pesawat sipil terpantau</span>
+              </p>
+              <p className="m3-meta m3-num">
+                disaring (militer/state): {penerbangan.disaring}
+              </p>
+            </div>
 
-          {penerbangan.pesawat.length > 0 && (
-            <ul className="mt-2 grid gap-x-6 sm:grid-cols-2">
-              {penerbangan.pesawat.slice(0, 12).map((p) => (
-                <li
-                  key={p.hex}
-                  className="flex items-baseline justify-between gap-3 border-t border-slate-100 py-1.5"
-                >
-                  <span className="font-mono text-xs font-semibold text-slate-800">
-                    {p.callsign ?? p.hex.toUpperCase()}
-                  </span>
-                  <span className="shrink-0 text-[11px] text-slate-500">
-                    {formatAngka(p.alt_ft, "ft")} · {formatAngka(p.kecepatan_kt, "kt")}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+            {penerbangan.pesawat.length > 0 && (
+              <ul
+                className="m3-list"
+                style={{
+                  display: "grid",
+                  columnGap: 24,
+                  gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+                }}
+              >
+                {penerbangan.pesawat.slice(0, 12).map((p) => (
+                  <li
+                    key={p.hex}
+                    className="m3-row-top"
+                    style={{ gap: 12, alignItems: "baseline", padding: "8px 0" }}
+                  >
+                    <span className="font-mono m3-meta" style={{ color: "var(--text)" }}>
+                      {p.callsign ?? p.hex.toUpperCase()}
+                    </span>
+                    <span className="m3-meta m3-num shrink-0">
+                      {formatAngka(p.alt_ft, "ft")} · {formatAngka(p.kecepatan_kt, "kt")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
 
-          {penerbangan.pesawat.length > 12 && (
-            <p className="mt-1 text-[11px] text-slate-500">
-              daftar dipotong: 12 dari {penerbangan.pesawat.length} pesawat ditampilkan.
-            </p>
-          )}
+            {penerbangan.pesawat.length > 12 && (
+              <p className="m3-meta">
+                daftar dipotong: 12 dari {penerbangan.pesawat.length} pesawat ditampilkan.
+              </p>
+            )}
 
-          <Keterbatasan daftar={penerbangan.keterbatasan} />
-        </>
-      )}
+            <Keterbatasan daftar={penerbangan.keterbatasan} />
+          </>
+        )}
 
-      {/* Penanda jujur: lapisan kapal (AIS) belum aktif. */}
-      <p className="mt-2 text-xs text-slate-500">
-        <span className="font-semibold text-slate-600">kapal: belum aktif</span> — lapisan lalu
-        lintas kapal (AIS) belum aktif; menunggu kunci AISStream.
-      </p>
+        {/* Penanda jujur: lapisan kapal (AIS) belum aktif. */}
+        <p className="m3-meta">
+          <span className="font-medium">kapal: belum aktif</span> — lapisan lalu lintas kapal (AIS)
+          belum aktif; menunggu kunci AISStream.
+        </p>
+      </div>
     </section>
   );
 }
@@ -395,10 +426,12 @@ export function LapisanDigest({
   onKirim?: () => void;
 }) {
   return (
-    <section className="rounded-md border border-slate-200 bg-white px-4 py-3">
-      <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+    <section className="m3-card" aria-labelledby="panel-digest-judul">
+      <header className="m3-card-head">
         <div>
-          <h2 className="text-base font-bold text-slate-900">Digest situasi</h2>
+          <h2 className="m3-title" id="panel-digest-judul">
+            Digest situasi
+          </h2>
           {digest && (
             <Provenans
               sumber="digest konteks"
@@ -411,82 +444,82 @@ export function LapisanDigest({
           type="button"
           onClick={onKirim}
           disabled={mengirim}
-          className="rounded-md border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-900 hover:text-blue-900 disabled:opacity-50"
+          className="m3-btn m3-card-action"
         >
           {mengirim ? "Menyusun…" : "Susun sekarang"}
         </button>
       </header>
 
-      {!digest ? (
-        <p className="mt-2 text-xs text-slate-500">Digest belum disusun.</p>
-      ) : (
-        <>
-          <p className="mt-2 text-xs font-semibold text-slate-800">
-            {digest.ambang_terpenuhi
-              ? "Ambang terpenuhi — digest dikirim ke kanal pelaporan MIH"
-              : "Di bawah ambang — digest tidak dikirim"}
-          </p>
-          <ul className="mt-1 space-y-0.5">
-            {digest.alasan_ambang.map((a, i) => (
-              <li key={i} className="text-[11px] text-slate-500">
-                <span aria-hidden className="text-slate-300">
-                  —{" "}
-                </span>
-                {a}
-              </li>
-            ))}
-          </ul>
-
-          {digest.butir.length === 0 ? (
-            <p className="mt-2 text-xs text-slate-500">Tidak ada butir digest pada siklus ini.</p>
-          ) : (
-            <ul className="mt-2">
-              {digest.butir.map((b, i) => (
-                <li key={i} className="border-t border-slate-100 py-2 first:border-t-0 first:pt-0">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-sm font-semibold leading-snug text-slate-800">
-                      {b.judul}
-                    </span>
-                    <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
-                      {b.jenis}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-                    {b.ringkasan
-                      ? potong(b.ringkasan, 400)
-                      : "ringkasan belum tersedia (LLM tidak menjawab)"}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    sumber: {b.sumber} · <time dateTime={b.waktu}>{b.waktu}</time>
-                  </p>
+      <div className="m3-card-body">
+        {!digest ? (
+          <p className="m3-body">Digest belum disusun.</p>
+        ) : (
+          <>
+            <p className="m3-body" style={{ fontWeight: 500, color: "var(--text)" }}>
+              {digest.ambang_terpenuhi
+                ? "Ambang terpenuhi — digest dikirim ke kanal pelaporan MIH"
+                : "Di bawah ambang — digest tidak dikirim"}
+            </p>
+            <ul className="m3-list" style={{ margin: 0 }}>
+              {digest.alasan_ambang.map((a, i) => (
+                <li key={i} className="m3-meta" style={{ padding: 0, borderTop: 0 }}>
+                  <span aria-hidden className="text-slate-400">
+                    —{" "}
+                  </span>
+                  {a}
                 </li>
               ))}
             </ul>
-          )}
 
-          {kirim && (
-            <p
-              className={`mt-2 text-xs font-semibold ${
-                kirim.terkirim ? "text-emerald-700" : "text-slate-600"
-              }`}
-            >
-              {kirim.terkirim
-                ? `terkirim ke ${kirim.kanal}`
-                : `tidak terkirim: ${kirim.alasan}`}
+            {digest.butir.length === 0 ? (
+              <p className="m3-body">Tidak ada butir digest pada siklus ini.</p>
+            ) : (
+              <ul className="m3-list" style={{ margin: 0 }}>
+                {digest.butir.map((b, i) => (
+                  <li key={i}>
+                    <div className="m3-row-top" style={{ gap: 8 }}>
+                      <span className="m3-item-title">{b.judul}</span>
+                      <span className="m3-chip shrink-0">{b.jenis}</span>
+                    </div>
+                    <p className="m3-body" style={{ marginTop: 4 }}>
+                      {b.ringkasan
+                        ? potong(b.ringkasan, 400)
+                        : "ringkasan belum tersedia (LLM tidak menjawab)"}
+                    </p>
+                    <p className="m3-meta" style={{ marginTop: 4 }}>
+                      sumber: {b.sumber} · <time dateTime={b.waktu}>{b.waktu}</time>
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {kirim && (
+              <p
+                className="m3-body"
+                style={{
+                  fontWeight: 500,
+                  color: kirim.terkirim ? "var(--success)" : "var(--text-muted)",
+                }}
+              >
+                {kirim.terkirim
+                  ? `terkirim ke ${kirim.kanal}`
+                  : `tidak terkirim: ${kirim.alasan}`}
+              </p>
+            )}
+
+            <Keterbatasan daftar={digest.keterbatasan} />
+
+            <p className="m3-meta">
+              bukti.sha256:{" "}
+              <span className="font-mono" title={digest.bukti.sha256}>
+                {digest.bukti.sha256.slice(0, 16)}…
+              </span>{" "}
+              · skema: <span className="font-mono">{digest.bukti.skema}</span>
             </p>
-          )}
-
-          <Keterbatasan daftar={digest.keterbatasan} />
-
-          <p className="mt-2 text-[11px] text-slate-500">
-            bukti.sha256:{" "}
-            <span className="font-mono text-slate-600" title={digest.bukti.sha256}>
-              {digest.bukti.sha256.slice(0, 16)}…
-            </span>{" "}
-            · skema: <span className="font-mono text-slate-600">{digest.bukti.skema}</span>
-          </p>
-        </>
-      )}
+          </>
+        )}
+      </div>
     </section>
   );
 }
@@ -534,19 +567,24 @@ export function KonteksSituasiView({
   ];
 
   return (
-    <div className="pb-16">
+    <div className="konteks-page pb-16">
       {/* ---- Kepala halaman: judul + chip ringkasan ---- */}
-      <header className="mb-8 border-b border-slate-200 pb-6">
-        <p className="text-xs font-bold uppercase tracking-wide text-blue-900">Konteks Situasi</p>
-        <h1 className="mt-1 text-3xl font-extrabold leading-tight text-slate-900">
+      <header style={{ borderBottom: "1px solid var(--border)", paddingBottom: 24 }}>
+        <p className="m3-label" style={{ color: "var(--primary)" }}>
+          Konteks Situasi
+        </p>
+        <h1 className="m3-h1" style={{ marginTop: 4 }}>
           Peta bahaya Indonesia &amp; angka ringkasan
         </h1>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-500">
+        <p className="m3-body" style={{ marginTop: 8, maxWidth: 672 }}>
           Gempa, peringatan cuaca, penerbangan sipil, dan news wire dari sumber resmi. Setiap blok
           data membawa label sumber dan waktu ambil apa adanya.
         </p>
 
-        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div
+          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+          style={{ marginTop: 20 }}
+        >
           <Chip
             label="peringatan aktif"
             nilai={ringkasan ? ringkasan.peringatan_aktif : "—"}
@@ -574,11 +612,10 @@ export function KonteksSituasiView({
         </div>
 
         {ringkasan?.terbaru && (
-          <p className="mt-4 text-xs leading-relaxed text-slate-600">
-            <span className="font-semibold text-slate-600">terbaru</span>:{" "}
-            {ringkasan.terbaru.wilayah} — {potong(ringkasan.terbaru.keterangan, 220)}{" "}
-            <span aria-hidden>·</span>{" "}
-            <time dateTime={ringkasan.terbaru.waktu} className="text-slate-500">
+          <p className="m3-body m3-num" style={{ marginTop: 16 }}>
+            <span className="font-medium">terbaru</span>: {ringkasan.terbaru.wilayah} —{" "}
+            {potong(ringkasan.terbaru.keterangan, 220)} <span aria-hidden>·</span>{" "}
+            <time dateTime={ringkasan.terbaru.waktu} className="m3-meta">
               {ringkasan.terbaru.waktu}
             </time>
           </p>
@@ -586,14 +623,12 @@ export function KonteksSituasiView({
       </header>
 
       {galat.length > 0 && (
-        <div className="mb-6 rounded-md border border-slate-200 bg-white px-4 py-3">
-          <p className="text-sm font-semibold text-slate-800">
-            Sebagian permintaan ke server gagal
-          </p>
-          <ul className="mt-1 space-y-0.5">
+        <div className="m3-card" role="status" style={{ padding: 16 }}>
+          <p className="m3-title">Sebagian permintaan ke server gagal</p>
+          <ul className="m3-list" style={{ marginTop: 8 }}>
             {galat.map((g, i) => (
-              <li key={i} className="text-xs text-slate-500">
-                <span aria-hidden className="text-slate-300">
+              <li key={i} className="m3-meta" style={{ padding: "4px 0" }}>
+                <span aria-hidden className="text-slate-400">
                   —{" "}
                 </span>
                 {g}
@@ -605,7 +640,7 @@ export function KonteksSituasiView({
 
       {/* ---- Badan: peta dominan + kolom kanan sempit ---- */}
       <div className="grid gap-6 lg:grid-cols-12">
-        <div className="space-y-6 lg:col-span-8">
+        <div className="m3-stack-24 lg:col-span-8">
           {sumberGagal && <PanelDataTerakhir sebab={bahaya!.keterbatasan} />}
 
           <PetaKonteks
@@ -619,23 +654,22 @@ export function KonteksSituasiView({
           />
 
           {/* Baris keterbatasan tenang + catatan bukti */}
-          <section className="rounded-md border border-slate-200 bg-white px-4 py-3">
+          <section className="m3-card" style={{ padding: 16 }}>
             <Keterbatasan daftar={keterbatasanGabungan} rapat />
             {!bahaya && !ringkasan ? (
-              <p className="text-xs text-slate-500">Memuat konteks situasi…</p>
+              <p className="m3-body" style={{ marginTop: 8 }}>
+                Memuat konteks situasi…
+              </p>
             ) : null}
             {ringkasan && (
-              <p className="mt-2 text-[11px] text-slate-500">
-                <span className="font-semibold text-slate-600">bukti</span> · skema:{" "}
-                <span className="font-mono text-slate-600">{ringkasan.bukti.skema}</span> ·
-                bukti.sha256:{" "}
-                <span className="font-mono text-slate-600" title={ringkasan.bukti.sha256}>
+              <p className="m3-meta m3-num" style={{ marginTop: 8 }}>
+                <span className="font-medium">bukti</span> · skema:{" "}
+                <span className="font-mono">{ringkasan.bukti.skema}</span> · bukti.sha256:{" "}
+                <span className="font-mono" title={ringkasan.bukti.sha256}>
                   {ringkasan.bukti.sha256.slice(0, 16)}…
                 </span>{" "}
                 · dihitung pada{" "}
-                <time dateTime={ringkasan.dihitung_pada} className="text-slate-600">
-                  {ringkasan.dihitung_pada}
-                </time>
+                <time dateTime={ringkasan.dihitung_pada}>{ringkasan.dihitung_pada}</time>
               </p>
             )}
           </section>
@@ -643,7 +677,7 @@ export function KonteksSituasiView({
           <LapisanPenerbangan penerbangan={penerbangan} />
         </div>
 
-        <div className="space-y-6 lg:col-span-4">
+        <div className="m3-stack-24 lg:col-span-4">
           <PanelBerita berita={berita} />
           <LapisanDigest
             digest={digest}
@@ -655,7 +689,7 @@ export function KonteksSituasiView({
       </div>
 
       {/* S11 — blok penuh di bawah peta/berita, terlipat secara bawaan. */}
-      <div className="mt-6">
+      <div>
         <BagianMakro makro={makro} onSimpanAsumsi={onSimpanAsumsiMakro} />
       </div>
     </div>
@@ -759,7 +793,7 @@ export default function KonteksSituasi() {
   }
 
   if (memuat && !bahaya && !ringkasan && !berita && !penerbangan) {
-    return <p className="text-sm text-slate-500">Memuat konteks situasi…</p>;
+    return <p className="m3-body">Memuat konteks situasi…</p>;
   }
 
   return (

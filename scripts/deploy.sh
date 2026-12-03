@@ -65,6 +65,45 @@ SERVICES=(backend frontend worker analisis-service artikel-service)
 for service in "${SERVICES[@]}"; do
   "${COMPOSE[@]}" build --build-arg HTTP_PROXY --build-arg HTTPS_PROXY --build-arg NO_PROXY "$service"
 done
+# --- Migrasi DB (idempoten) SEBELUM up -d ------------------------------------
+# Sebelumnya pipeline ini tidak menjalankan migrasi: tabel dari 015-017 lalu 018
+# baru ada setelah diterapkan manual, dan backend sempat 500 di produksi.
+# Terapkan SEMUA db/migrations/*.sql berurutan ke DB produksi lewat container db.
+# ON_ERROR_STOP=0: objek yang sudah ada tidak menggagalkan deploy. Galat benar
+# (sintaks/izin) tetap dicetak dan MENGGAGALKAN deploy sebelum up -d.
+MIG_DIR="$DEPLOY_DIR/db/migrations"
+mapfile -t MIGRASI < <(find "$MIG_DIR" -maxdepth 1 -type f -name '*.sql' | sort)
+[[ ${#MIGRASI[@]} -gt 0 ]] || fail 'no migration files found'
+mig_berkas=0
+mig_sudah=0
+mig_lain=0
+for mig in "${MIGRASI[@]}"; do
+  mig_log=$(mktemp)
+  mig_rc=0
+  "${COMPOSE[@]}" exec -T db psql -X -q -v ON_ERROR_STOP=0 -U mih -d mih -f - \
+    <"$mig" >/dev/null 2>"$mig_log" || mig_rc=$?
+  if [[ $mig_rc -ne 0 && ! -s "$mig_log" ]]; then
+    rm -f "$mig_log"
+    fail "migration $(basename "$mig") could not run (db container/psql unavailable)"
+  fi
+  mig_berkas=$((mig_berkas + 1))
+  # Hanya baris ERROR yang dihitung; NOTICE ("... already exists, skipping") bukan galat.
+  # psql -f - memberi prefiks "psql:<stdin>:N: ERROR:" sehingga dicocokkan sebagai substring.
+  while IFS= read -r baris; do
+    [[ "$baris" == *"ERROR:"* ]] || continue
+    if [[ "$baris" =~ already\ exists || "$baris" =~ is\ already\ of\ type || "$baris" =~ already\ defined ]]; then
+      mig_sudah=$((mig_sudah + 1))
+    else
+      mig_lain=$((mig_lain + 1))
+      printf 'MIGRASI GALAT [%s] %s\n' "$(basename "$mig")" "$baris" >&2
+      sed -n '/^LINE [0-9]*:/p;/^ *\^/p' "$mig_log" | sed "s/^/MIGRASI GALAT [$(basename "$mig")] /" >&2
+    fi
+  done <"$mig_log"
+  rm -f "$mig_log"
+done
+printf 'Migrasi DB: %d berkas diterapkan, %d galat "already exists" (diabaikan), %d galat lain\n' \
+  "$mig_berkas" "$mig_sudah" "$mig_lain"
+[[ $mig_lain -eq 0 ]] || fail "migration errors (bukan 'already exists') — deploy dihentikan sebelum up -d"
 # Database/seed never recreated; migrations are a separate reviewed backup-gated action.
 python3 "$GUARD"
 "${COMPOSE[@]}" up -d --no-build --no-deps "${SERVICES[@]}"

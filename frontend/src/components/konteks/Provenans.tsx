@@ -2,8 +2,12 @@
  * Label provenance: "sumber · waktu ambil".
  *
  * Dipisah ke berkas sendiri supaya peta (`components/konteks/PetaKonteks`) dan
- * halaman (`pages/KonteksSituasi`) memakai satu komponen yang sama tanpa
- * impor melingkar.
+ * halaman (`pages/KonteksSituasi`) memakai satu komponen yang sama tanpa impor
+ * melingkar.
+ *
+ * Gaya: label-small / meta M3 (12·16) dengan token warna yang ada —
+ * bukan warna hex baru. Label "sumber" & "waktu ambil" tetap apa adanya
+ * karena keduanya bagian dari janji keterbukaan data.
  */
 export function Provenans({
   sumber,
@@ -15,14 +19,11 @@ export function Provenans({
   labelWaktu?: string;
 }) {
   return (
-    <p className="text-[11px] text-slate-500">
-      <span className="font-semibold text-slate-600">sumber</span>:{" "}
-      <span className="text-slate-600">{sumber}</span>
+    <p className="m3-meta">
+      <span className="font-medium">sumber</span>: <span>{sumber}</span>
       <span aria-hidden> · </span>
-      <span className="font-semibold text-slate-600">{labelWaktu}</span>:{" "}
-      <time dateTime={waktu} className="text-slate-600">
-        {waktu}
-      </time>
+      <span className="font-medium">{labelWaktu}</span>:{" "}
+      <time dateTime={waktu}>{waktu}</time>
     </p>
   );
 }

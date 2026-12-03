@@ -307,3 +307,223 @@ CREATE INDEX IF NOT EXISTS konteks_asumsi_indikator_idx
 
 CREATE INDEX IF NOT EXISTS konteks_asumsi_pada_idx
   ON konteks_asumsi (diperbarui_pada DESC);
+
+
+-- ==== disalin dari migrasi 002_early_warnings.sql (agar skema CI/dev sama) ====
+CREATE TABLE IF NOT EXISTS early_warnings (
+    id SERIAL PRIMARY KEY,
+    judul VARCHAR(500) NOT NULL,
+    sumber VARCHAR(100) NOT NULL,
+    url TEXT NOT NULL UNIQUE,
+    konten TEXT,
+    published_at TIMESTAMP,
+    fetched_at TIMESTAMP DEFAULT NOW(),
+    keyword VARCHAR(100),
+    sentimen VARCHAR(20) DEFAULT 'netral',
+    sentimen_score DECIMAL(4,3),
+    confidence VARCHAR(10) DEFAULT 'high',
+    ringkasan TEXT,
+    lex_score DECIMAL(4,3),
+    llm_score DECIMAL(4,3),
+    is_alert BOOLEAN DEFAULT FALSE,
+    alert_level VARCHAR(10) DEFAULT 'info',
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_early_warnings_sentimen ON early_warnings(sentimen);
+CREATE INDEX IF NOT EXISTS idx_early_warnings_alert ON early_warnings(is_alert);
+CREATE INDEX IF NOT EXISTS idx_early_warnings_fetched ON early_warnings(fetched_at DESC);
+CREATE INDEX IF NOT EXISTS idx_early_warnings_sumber ON early_warnings(sumber);
+
+-- Kolom dari 003_early_warnings_clusters.sql.
+ALTER TABLE early_warnings ADD COLUMN IF NOT EXISTS pkpn_clusters INTEGER[] DEFAULT '{}';
+ALTER TABLE early_warnings ADD COLUMN IF NOT EXISTS pkpn_score INTEGER DEFAULT 0;
+ALTER TABLE early_warnings ADD COLUMN IF NOT EXISTS pkpn_literal BOOLEAN DEFAULT false;
+CREATE INDEX IF NOT EXISTS idx_early_warnings_pkpn_score ON early_warnings(pkpn_score);
+
+
+-- ==== disalin dari migrasi 004_pantau_berita_pkpn.sql (agar skema CI/dev sama) ====
+CREATE TABLE IF NOT EXISTS articles (
+  id           BIGSERIAL PRIMARY KEY,
+  url          TEXT NOT NULL UNIQUE,
+  url_hash     TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  sumber       TEXT NOT NULL,
+  judul        TEXT NOT NULL,
+  isi          TEXT NOT NULL,
+  ringkasan    TEXT,
+  bahasa       TEXT DEFAULT 'id',
+  terbit_at    TIMESTAMPTZ NOT NULL,
+  diambil_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_articles_terbit_at ON articles (terbit_at DESC);
+CREATE INDEX IF NOT EXISTS idx_articles_content_hash ON articles (content_hash);
+
+CREATE TABLE IF NOT EXISTS article_scores (
+  id                  BIGSERIAL PRIMARY KEY,
+  article_id          BIGINT NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+  model               TEXT NOT NULL,
+  prompt_version      TEXT NOT NULL DEFAULT 'v1',
+  relevansi_llm       SMALLINT NOT NULL CHECK (relevansi_llm BETWEEN 0 AND 3),
+  relevansi_final     SMALLINT NOT NULL CHECK (relevansi_final BETWEEN 0 AND 3),
+  lantai_diterapkan   BOOLEAN NOT NULL DEFAULT false,
+  dampak              TEXT NOT NULL CHECK (dampak IN ('positif','negatif','netral','tidak_ada')),
+  sentimen_teks       TEXT NOT NULL CHECK (sentimen_teks IN ('positif','negatif','netral')),
+  klaster_pkpn        SMALLINT[] NOT NULL DEFAULT '{}',
+  topik               TEXT,
+  alasan              TEXT,
+  keyword_highlight   JSONB NOT NULL DEFAULT '[]',
+  lexicon_score       REAL,
+  confidence          REAL,
+  perlu_review_manual BOOLEAN NOT NULL DEFAULT false,
+  status              TEXT NOT NULL DEFAULT 'ok',
+  dibuat_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (article_id, model, prompt_version)
+);
+
+CREATE INDEX IF NOT EXISTS idx_article_scores_klaster ON article_scores USING GIN (klaster_pkpn);
+CREATE INDEX IF NOT EXISTS idx_article_scores_perlu_review
+  ON article_scores (perlu_review_manual) WHERE perlu_review_manual;
+
+CREATE TABLE IF NOT EXISTS reviews (
+  id           BIGSERIAL PRIMARY KEY,
+  article_id   BIGINT NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+  reviewer     TEXT NOT NULL,
+  relevansi    SMALLINT CHECK (relevansi BETWEEN 0 AND 3),
+  dampak       TEXT CHECK (dampak IN ('positif','negatif','netral','tidak_ada')),
+  klaster_pkpn SMALLINT[],
+  catatan      TEXT,
+  dibuat_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+
+-- ==== disalin dari migrasi 005_news_budget.sql (agar skema CI/dev sama) ====
+-- Tabel ledger anggaran berita OpenRouter. Fungsi news_budget_reserve/finish
+-- TIDAK disalin ke sini: dijalankan oleh pipeline deploy (db/migrations).
+CREATE TABLE IF NOT EXISTS news_budget_months (
+  month date PRIMARY KEY CHECK (EXTRACT(DAY FROM month) = 1),
+  charged_idr numeric NOT NULL DEFAULT 0 CHECK (charged_idr >= 0),
+  reserved_idr numeric NOT NULL DEFAULT 0 CHECK (reserved_idr >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS news_budget_calls (
+  id uuid PRIMARY KEY,
+  month date NOT NULL REFERENCES news_budget_months(month),
+  requested_model text NOT NULL,
+  actual_model text,
+  usd_idr_rate numeric NOT NULL CHECK (usd_idr_rate > 0),
+  reservation_usd numeric NOT NULL CHECK (reservation_usd > 0),
+  held_idr numeric NOT NULL CHECK (held_idr >= 0),
+  actual_usd numeric CHECK (actual_usd >= 0),
+  actual_idr numeric CHECK (actual_idr >= 0),
+  unresolved_usd numeric NOT NULL DEFAULT 0 CHECK (unresolved_usd >= 0),
+  attempts integer NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 3),
+  state text NOT NULL DEFAULT 'reserved' CHECK (state IN ('reserved', 'settled', 'unresolved', 'overrun')),
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  settled_at timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS news_budget_calls_state_month ON news_budget_calls(state, month);
+
+
+-- ==== disalin dari migrasi 006_chat_feedback.sql (agar skema CI/dev sama) ====
+CREATE TABLE IF NOT EXISTS chat_feedback (
+  id BIGSERIAL PRIMARY KEY,
+  user_id INT REFERENCES users(id) ON DELETE SET NULL,
+  pertanyaan TEXT NOT NULL,
+  jawaban TEXT NOT NULL,
+  sitasi JSONB NOT NULL DEFAULT '[]'::jsonb,
+  nilai SMALLINT NOT NULL CHECK (nilai IN (-1, 1)),
+  alasan TEXT,
+  model TEXT,
+  skor_terbaik REAL,
+  prompt_variant INT,
+  dibuat_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS chat_feedback_dibuat_idx ON chat_feedback (dibuat_at DESC);
+CREATE INDEX IF NOT EXISTS chat_feedback_nilai_idx ON chat_feedback (nilai, dibuat_at DESC);
+
+
+-- ==== disalin dari migrasi 007_eval_runs.sql (agar skema CI/dev sama) ====
+CREATE TABLE IF NOT EXISTS eval_runs (
+  id BIGSERIAL PRIMARY KEY,
+  kapan TIMESTAMPTZ NOT NULL DEFAULT now(),
+  model TEXT,
+  prompt_variant INT,
+  jumlah_kasus INT NOT NULL,
+  agregat JSONB NOT NULL,
+  catatan TEXT
+);
+
+CREATE TABLE IF NOT EXISTS eval_cases (
+  id BIGSERIAL PRIMARY KEY,
+  run_id BIGINT NOT NULL REFERENCES eval_runs(id) ON DELETE CASCADE,
+  kasus_id TEXT NOT NULL,
+  jenis TEXT NOT NULL,
+  putusan TEXT NOT NULL,
+  peringkat_fakta INT,
+  skor_terbaik REAL,
+  detik REAL,
+  jawaban TEXT,
+  UNIQUE (run_id, kasus_id)
+);
+
+CREATE INDEX IF NOT EXISTS eval_runs_kapan_idx ON eval_runs (kapan DESC);
+CREATE INDEX IF NOT EXISTS eval_cases_run_idx ON eval_cases (run_id);
+
+
+-- ==== disalin dari migrasi 008_prompt_versions.sql (agar skema CI/dev sama) ====
+CREATE TABLE IF NOT EXISTS prompt_versions (
+  id BIGSERIAL PRIMARY KEY,
+  variant INT NOT NULL,
+  catatan TEXT NOT NULL,
+  isi TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draf' CHECK (status IN ('draf', 'disetujui', 'ditolak')),
+  diusulkan_oleh TEXT,
+  disetujui_oleh TEXT,
+  disetujui_at TIMESTAMPTZ,
+  dibuat_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS kasus_kandidat (
+  id BIGSERIAL PRIMARY KEY,
+  feedback_id BIGINT REFERENCES chat_feedback(id) ON DELETE CASCADE,
+  pertanyaan TEXT NOT NULL,
+  jawaban_dinilai TEXT NOT NULL,
+  alasan TEXT,
+  status TEXT NOT NULL DEFAULT 'kandidat' CHECK (status IN ('kandidat', 'diterima', 'ditolak')),
+  dibuat_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (feedback_id)
+);
+
+CREATE INDEX IF NOT EXISTS kasus_kandidat_status_idx ON kasus_kandidat (status, dibuat_at DESC);
+
+
+-- ==== disalin dari migrasi 011_retrieval_cases.sql (agar skema CI/dev sama) ====
+CREATE TABLE IF NOT EXISTS retrieval_cases (
+  id          BIGSERIAL PRIMARY KEY,
+  pertanyaan  TEXT NOT NULL,
+  jawaban     TEXT NOT NULL,
+  dokumen_id  BIGINT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  chunk_id    BIGINT,
+  dibuat_oleh TEXT NOT NULL DEFAULT 'generator',
+  aktif       BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (pertanyaan)
+);
+
+CREATE INDEX IF NOT EXISTS retrieval_cases_aktif_idx ON retrieval_cases (aktif);
+
+
+-- ==== disalin dari migrasi 013_e2e_runs.sql (agar skema CI/dev sama) ====
+CREATE TABLE IF NOT EXISTS e2e_runs (
+  id bigserial PRIMARY KEY,
+  kapan timestamptz NOT NULL DEFAULT now(),
+  jumlah_kasus integer NOT NULL,
+  konfigurasi jsonb NOT NULL DEFAULT '{}'::jsonb,
+  agregat jsonb NOT NULL DEFAULT '{}'::jsonb
+);
+
+CREATE INDEX IF NOT EXISTS e2e_runs_kapan_idx ON e2e_runs (kapan DESC);

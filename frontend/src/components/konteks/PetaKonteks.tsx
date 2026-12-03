@@ -28,15 +28,27 @@ import { Provenans } from "./Provenans";
  * - Penanda: gempa (ukuran = magnitudo, warna = kelas magnitudo), peringatan
  *   cuaca (belah ketupat di pusat provinsi — sumber tidak memberi koordinat),
  *   penerbangan (titik kecil; diputar bila sumber menyertakan arah).
- * - Saklar lapisan: mematikan lapisan benar-benar menghapus penandanya.
+ * - Saklar lapisan: segmented button M3 (aria-pressed) — mematikan lapisan
+ *   benar-benar menghapus penandanya.
  * - Latar ubin OSM OPSIONAL & progresif: dinyalakan manual, dan bila gagal
  *   dimuat peta garis wilayah tetap terbaca (tidak ada layar kosong).
+ *
+ * Tampilan mengikuti Material Design 3 dengan token yang sudah ada di
+ * `frontend/src/index.css` (surface/on-surface/outline/primary) — tanpa warna
+ * hex baru dan tanpa dependensi tambahan.
  */
 
 const JUDUL_LAPISAN: Record<LapisanPeta, string> = {
   gempa: "gempa",
   cuaca: "peringatan cuaca",
   pesawat: "penerbangan",
+};
+
+/** Tooltip teks untuk saklar lapisan (atribut title = tooltip bawaan). */
+const TIPS_LAPISAN: Record<LapisanPeta, string> = {
+  gempa: "Tampilkan/sembunyikan penanda gempa berkoordinat",
+  cuaca: "Tampilkan/sembunyikan penanda peringatan cuaca (pusat provinsi)",
+  pesawat: "Tampilkan/sembunyikan penanda penerbangan sipil",
 };
 
 function SaklarLapisan({
@@ -55,18 +67,17 @@ function SaklarLapisan({
       type="button"
       onClick={onPutar}
       aria-pressed={aktif}
-      className={`inline-flex items-center gap-2 rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors ${
-        aktif
-          ? "border-blue-900 bg-white text-blue-900"
-          : "border-slate-200 bg-slate-50 text-slate-400"
-      }`}
+      title={TIPS_LAPISAN[lapisan]}
+      className="m3-segment"
     >
       <span
         aria-hidden
-        className={`inline-block h-2 w-2 rounded-full ${aktif ? "bg-blue-900" : "bg-slate-300"}`}
+        className={`inline-block h-2 w-2 rounded-full ${
+          aktif ? "bg-blue-900" : "bg-slate-300"
+        }`}
       />
       {JUDUL_LAPISAN[lapisan]}
-      <span className="font-normal tabular-nums">{jumlah}</span>
+      <span className="m3-num font-normal">{jumlah}</span>
     </button>
   );
 }
@@ -145,11 +156,13 @@ export function PetaKonteks({
   if (pesawatPenanda.length === 0) catatanKosong.push("penerbangan: 0");
 
   return (
-    <section className="rounded-md border border-slate-200 bg-white">
-      <header className="border-b border-slate-100 px-4 py-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h2 className="text-base font-bold text-slate-900">Peta bahaya</h2>
-          <p className="text-[11px] text-slate-500">
+    <section className="m3-map-card" aria-labelledby="peta-bahaya-judul">
+      <header className="m3-card-head">
+        <div>
+          <h2 className="m3-title" id="peta-bahaya-judul">
+            Peta bahaya
+          </h2>
+          <p className="m3-meta">
             proyeksi Web Mercator · {BINGKAI.lonMin}°–{BINGKAI.lonMax}° BT ·{" "}
             {Math.abs(BINGKAI.latMin)}° LS–{BINGKAI.latMax}° LU
           </p>
@@ -157,9 +170,9 @@ export function PetaKonteks({
         {sumber && diambilPada && <Provenans sumber={sumber} waktu={diambilPada} />}
       </header>
 
-      {/* Saklar lapisan + legenda */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="saklar lapisan peta">
+      {/* Saklar lapisan (segmented button M3) + legenda */}
+      <div className="m3-map-controls">
+        <div className="m3-segmented" role="group" aria-label="saklar lapisan peta">
           {(["gempa", "cuaca", "pesawat"] as LapisanPeta[]).map((l) => (
             <SaklarLapisan
               key={l}
@@ -177,35 +190,32 @@ export function PetaKonteks({
               setUbinAktif((lama) => !lama);
             }}
             aria-pressed={ubinAktif && !ubinGagal}
-            className={`inline-flex items-center gap-2 rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors ${
-              ubinAktif && !ubinGagal
-                ? "border-blue-900 bg-white text-blue-900"
-                : "border-slate-200 bg-slate-50 text-slate-400"
-            }`}
+            title="Latar peta jalan OpenStreetMap (opsional, dimuat dari jaringan)"
+            className="m3-segment"
           >
             latar OSM
-            {ubinGagal && <span className="font-normal text-slate-400">(gagal)</span>}
+            {ubinGagal && <span className="font-normal">(gagal)</span>}
           </button>
         </div>
 
-        <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
-          <li className="inline-flex items-center gap-1.5">
+        <ul className="m3-legend">
+          <li>
             <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full bg-blue-700" />
             gempa M &lt; 5
           </li>
-          <li className="inline-flex items-center gap-1.5">
+          <li>
             <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full bg-amber-500" />
             gempa M 5–5,9
           </li>
-          <li className="inline-flex items-center gap-1.5">
+          <li>
             <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full bg-red-600" />
             gempa M ≥ 6
           </li>
-          <li className="inline-flex items-center gap-1.5">
+          <li>
             <span aria-hidden className="inline-block h-2.5 w-2.5 rotate-45 bg-slate-600" />
             peringatan cuaca
           </li>
-          <li className="inline-flex items-center gap-1.5">
+          <li>
             <span aria-hidden className="inline-block h-2 w-2 rounded-full bg-blue-900" />
             penerbangan
           </li>
@@ -213,14 +223,20 @@ export function PetaKonteks({
       </div>
 
       {/* Kanvas peta */}
-      <div className="px-4">
+      <div className="m3-map-frame">
         <svg
           viewBox={`0 0 ${LEBAR} ${TINGGI}`}
-          className="w-full rounded-md bg-blue-50"
+          className="m3-map-svg"
           role="img"
           aria-label="Peta Indonesia dengan penanda gempa, peringatan cuaca, dan penerbangan"
         >
-          <rect x={0} y={0} width={LEBAR} height={TINGGI} className="fill-blue-50" />
+          <title>Peta bahaya Indonesia</title>
+          <desc>
+            Garis pantai dan batas provinsi Indonesia dengan penanda gempa, peringatan cuaca, dan
+            penerbangan sipil. Penanda dapat difokus dengan Tab lalu dibuka dengan Enter.
+          </desc>
+
+          <rect x={0} y={0} width={LEBAR} height={TINGGI} className="fill-slate-50" />
 
           {/* Latar ubin OSM — opsional, progresif, tidak pernah menggagalkan peta. */}
           {ubin.map((u) => (
@@ -264,7 +280,7 @@ export function PetaKonteks({
               role="button"
               tabIndex={0}
               aria-label={p.judul}
-              className={`cursor-pointer ${p.kelas}`}
+              className={`m3-map-marker ${p.kelas}`}
               onClick={() => setTerpilih(p)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
@@ -325,13 +341,23 @@ export function PetaKonteks({
                 y={TINGGI / 2 - 26}
                 width={300}
                 height={52}
-                rx={6}
+                rx={8}
                 className="fill-white stroke-slate-300"
               />
-              <text x={LEBAR / 2} y={TINGGI / 2 - 6} textAnchor="middle" className="fill-slate-700 text-[13px] font-bold">
+              <text
+                x={LEBAR / 2}
+                y={TINGGI / 2 - 6}
+                textAnchor="middle"
+                className="fill-slate-700 text-[13px] font-bold"
+              >
                 tidak ada data aktif
               </text>
-              <text x={LEBAR / 2} y={TINGGI / 2 + 12} textAnchor="middle" className="fill-slate-500 text-[11px]">
+              <text
+                x={LEBAR / 2}
+                y={TINGGI / 2 + 12}
+                textAnchor="middle"
+                className="fill-slate-500 text-[11px]"
+              >
                 {catatanKosong.join(" · ")}
               </text>
             </g>
@@ -345,34 +371,35 @@ export function PetaKonteks({
       </div>
 
       {/* Panel keterangan penanda terpilih */}
-      <div className="px-4 py-3">
+      <div className="m3-map-foot">
         {terpilihAktif ? (
-          <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5" role="status">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-bold text-slate-900">{terpilihAktif.judul}</p>
+          <div className="m3-detail" role="status">
+            <div className="m3-row-top">
+              <p className="m3-title">{terpilihAktif.judul}</p>
               <button
                 type="button"
                 onClick={() => setTerpilih(null)}
-                className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:text-blue-900"
+                aria-label="tutup rincian penanda"
+                className="m3-btn m3-btn-slim"
               >
                 tutup
               </button>
             </div>
-            <ul className="mt-1.5 space-y-0.5">
+            <ul className="m3-list" style={{ marginTop: 8 }}>
               {terpilihAktif.baris.map((b, i) => (
-                <li key={i} className="text-xs text-slate-600">
+                <li key={i} className="m3-body" style={{ padding: 0, borderTop: 0 }}>
                   {b}
                 </li>
               ))}
             </ul>
           </div>
         ) : (
-          <p className="text-[11px] text-slate-500">
+          <p className="m3-meta">
             Klik penanda pada peta untuk membuka rinciannya (wilayah, waktu, magnitudo/keterangan).
           </p>
         )}
 
-        <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+        <p className="m3-meta" style={{ marginTop: 8 }}>
           Garis wilayah: GeoJSON provinsi disederhanakan (berkas lokal).{" "}
           {provinsi.length === 0
             ? "Penanda peringatan cuaca belum dapat ditempatkan karena garis wilayah belum dimuat."

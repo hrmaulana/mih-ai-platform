@@ -20,6 +20,12 @@
  * `ringkasan: null`, sebabnya masuk `keterbatasan`. Setiap butir paling
  * banyak **1×** panggilan LLM.
  *
+ * Saklar `KONTEKS_RINGKASAN_LLM` (bawaan `'0'` = MATI): selama kunci OpenRouter
+ * belum tersedia di produksi, digest tidak memanggil LLM sama sekali —
+ * `ringkasan: null` untuk semua butir dan `keterbatasan` memuat
+ * {@link KETERBATASAN_LLM_MATI}. Jalur LLM di bawah tetap utuh; set `'1'` untuk
+ * mengaktifkannya kembali saat kunci pulih.
+ *
  * Penyegelan: satu record evidence (`ar.evidence/1`) per siklus sumber,
  * mengikuti pola `ringkasan.ts` (baca dulu; tulis hanya bila belum ada).
  */
@@ -62,6 +68,19 @@ export interface HasilDigest {
 
 /** subject_kind record evidence untuk digest konteks. */
 export const SUBJECT_KIND_DIGEST = "konteks.digest";
+
+/**
+ * Keterbatasan eksplisit saat jalur ringkasan LLM dimatikan lewat env
+ * `KONTEKS_RINGKASAN_LLM=0` (bawaan). Tanpa ini, pembaca bisa mengira butir
+ * memang tidak punya ringkasan — padahal LLM sengaja tidak dipanggil.
+ */
+export const KETERBATASAN_LLM_MATI =
+  "ringkasan LLM dinonaktifkan (kunci OpenRouter tidak tersedia)";
+
+/** Apakah jalur ringkasan LLM aktif? Bawaan MATI (`'0'`), aktif hanya bila `'1'`. */
+export function ringkasanLlmAktif(): boolean {
+  return (process.env.KONTEKS_RINGKASAN_LLM ?? "0") === "1";
+}
 
 // ---------------------------------------------------------------------------
 // Ambang (mengikat)
@@ -126,6 +145,11 @@ export interface OpsiDigest {
   ringkas?: RingkasFn;
   /** Klien OpenRouter ber-akuntansi biaya (bawaan: `createNewsLLM({ db: pool })`). */
   klienRingkas?: KlienRingkas;
+  /**
+   * Paksa jalur ringkasan LLM hidup/mati (seam tes). Bila tidak diisi, dibaca
+   * dari env `KONTEKS_RINGKASAN_LLM` saat pemanggilan (bawaan `'0'` = mati).
+   */
+  llmAktif?: boolean;
   /** Seam penyegelan evidence (bawaan: modul `evidence/records`). */
   segel?: (m: {
     subjectKind: string;
@@ -225,6 +249,8 @@ export function createSusunDigest(opsi: OpsiDigest = {}) {
   const klienRingkas = opsi.klienRingkas ?? createNewsLLM({ db: pool });
   const ringkas = opsi.ringkas ?? ((butir: ButirDigest) => ringkasLewatNewsLLM(klienRingkas, butir));
   const segel = opsi.segel ?? segelBawaan;
+  // Dibaca per pemanggilan agar env yang diubah (atau tes) langsung berlaku.
+  const llmAktif = () => opsi.llmAktif ?? ringkasanLlmAktif();
 
   return async function susunDigest(opsiPanggil: { paksa?: boolean } = {}): Promise<HasilDigest> {
     const dibuat_pada = new Date().toISOString();
@@ -338,8 +364,17 @@ export function createSusunDigest(opsi: OpsiDigest = {}) {
       );
     }
 
-    // 4) LLM hanya merangkum butir terpilih (maks 5, 1× per butir).
+    // 4) LLM hanya merangkum butir terpilih (maks 5, 1× per butir) — dan HANYA
+    // bila jalur LLM aktif. `KONTEKS_RINGKASAN_LLM=0` (bawaan) = nol panggilan.
+    const llmHidup = llmAktif();
+    if (!llmHidup) {
+      keterbatasan.push(KETERBATASAN_LLM_MATI);
+    }
     for (const b of butir) {
+      if (!llmHidup) {
+        b.ringkasan = null;
+        continue;
+      }
       try {
         b.ringkasan = await ringkas({ ...b });
       } catch (err) {

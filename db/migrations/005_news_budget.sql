@@ -4,12 +4,12 @@
 -- Unresolved/overrun rows require operator cost reconciliation before new calls.
 BEGIN;
 
-CREATE TABLE news_budget_months (
+CREATE TABLE IF NOT EXISTS news_budget_months (
   month date PRIMARY KEY CHECK (EXTRACT(DAY FROM month) = 1),
   charged_idr numeric NOT NULL DEFAULT 0 CHECK (charged_idr >= 0),
   reserved_idr numeric NOT NULL DEFAULT 0 CHECK (reserved_idr >= 0)
 );
-CREATE TABLE news_budget_calls (
+CREATE TABLE IF NOT EXISTS news_budget_calls (
   id uuid PRIMARY KEY,
   month date NOT NULL REFERENCES news_budget_months(month),
   requested_model text NOT NULL,
@@ -25,11 +25,11 @@ CREATE TABLE news_budget_calls (
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   settled_at timestamptz
 );
-CREATE INDEX news_budget_calls_state_month ON news_budget_calls(state, month);
+CREATE INDEX IF NOT EXISTS news_budget_calls_state_month ON news_budget_calls(state, month);
 
 -- One SQL statement / transaction from any pg Pool connection. The global
 -- transaction lock also prevents settlement/reservation and month rollover races.
-CREATE FUNCTION news_budget_reserve(p_id uuid, p_usd numeric, p_fx numeric, p_model text)
+CREATE OR REPLACE FUNCTION news_budget_reserve(p_id uuid, p_usd numeric, p_fx numeric, p_model text)
 RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE
   m date := date_trunc('month', clock_timestamp() AT TIME ZONE 'Asia/Jakarta')::date;
@@ -63,7 +63,7 @@ $$;
 -- Known USD is the sum of response usage.cost for ALL attempts (including errors).
 -- Unknown attempted calls retain their reserve. Only unattempted retries are freed.
 -- Failed settlement rolls back atomically, leaving the original full hold in place.
-CREATE FUNCTION news_budget_finish(p_id uuid, p_actual numeric, p_unknown numeric,
+CREATE OR REPLACE FUNCTION news_budget_finish(p_id uuid, p_actual numeric, p_unknown numeric,
   p_attempts integer, p_model text, p_overrun boolean)
 RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE

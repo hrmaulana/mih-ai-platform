@@ -243,7 +243,7 @@ export function GrafikIndikator({
         )}
         {terakhir && <circle className="titik-terakhir" cx={terakhir.x} cy={terakhir.y} r={4} />}
       </svg>
-      <figcaption className="m3-body" style={{ marginTop: 8 }}>
+      <figcaption className="m3-meta" style={{ marginTop: 8 }}>
         <span aria-hidden>— </span>tren aktual ·{" "}
         <span aria-hidden>┄ </span>
         {indikator.proyeksi.label}
@@ -297,29 +297,14 @@ function BarisIndikator({
 
   return (
     <tr>
-      <th
-        scope="row"
-        style={{
-          textTransform: "none",
-          letterSpacing: 0,
-          color: "var(--text)",
-          fontSize: 14,
-          lineHeight: "20px",
-          fontWeight: 500,
-        }}
-      >
-        <span style={{ display: "block", fontWeight: 500 }}>{indikator.label}</span>
-        <span
-          className="m3-body"
-          style={{ display: "block", fontSize: 12, lineHeight: "16px", fontWeight: 400 }}
-        >
-          {indikator.satuan}
-        </span>
+      <th scope="row" className="m3-table-rowhead">
+        <span className="m3-table-rowhead-label">{indikator.label}</span>
+        <span className="m3-meta">{indikator.satuan}</span>
       </th>
-      <td className="makro-num">
+      <td className="m3-num">
         {onSimpan ? (
-          <div style={{ minWidth: 128, textAlign: "left" }}>
-            <span className="makro-field">
+          <div className="m3-field-wrap">
+            <span className="m3-field">
               <label htmlFor={`${id}-asumsi`}>asumsi {tahun}</label>
               <input
                 id={`${id}-asumsi`}
@@ -337,7 +322,7 @@ function BarisIndikator({
               />
             </span>
             <p
-              className={`makro-helper${galat ? " text-rose-700" : ""}`}
+              className={`m3-helper${galat ? " text-rose-700" : ""}`}
               id={`${id}-helper`}
               data-error={galat ? "true" : undefined}
             >
@@ -350,12 +335,12 @@ function BarisIndikator({
           </span>
         )}
       </td>
-      <td className="makro-num">{formatAngka(indikator.nilai_terkini)}</td>
-      <td className="makro-num">
+      <td className="m3-num">{formatAngka(indikator.nilai_terkini)}</td>
+      <td className="m3-num">
         {deviasi === null ? (
           <span className="m3-body">—</span>
         ) : (
-          <span className="makro-dev" data-arah={arah}>
+          <span className="m3-dev" data-arah={arah}>
             <span aria-hidden>{arah === "naik" ? "▲" : arah === "turun" ? "▼" : "■"}</span>
             <span>{formatAngka(deviasi)}</span>
             <span className="sr-only">
@@ -411,24 +396,24 @@ export function BagianMakro({
   }, [makro?.asumsi]);
 
   return (
-    <section className="makro" aria-label="Konteks Makro & Asumsi">
+    <section className="m3-card" aria-label="Konteks Makro & Asumsi">
       <button
         type="button"
-        className="makro-header"
+        className="m3-listitem"
         aria-expanded={terbuka}
         aria-controls={idPanel}
         onClick={() => setTerbuka((v) => !v)}
       >
-        <span>
-          <span className="makro-title" style={{ display: "block" }}>
+        <span className="m3-listitem-text">
+          <span className="m3-title" style={{ display: "block" }}>
             Konteks Makro &amp; Asumsi
           </span>
-          <span className="makro-sub" style={{ display: "block" }}>
+          <span className="m3-meta" style={{ display: "block" }}>
             Trading Economics · asumsi vs kenyataan, tren &amp; proyeksi
           </span>
         </span>
         <svg
-          className="makro-chevron"
+          className="m3-chevron"
           data-open={terbuka ? "true" : "false"}
           width="20"
           height="20"
@@ -439,7 +424,7 @@ export function BagianMakro({
         </svg>
       </button>
 
-      <div id={idPanel} className="makro-body" hidden={!terbuka}>
+      <div id={idPanel} className="m3-panel-body" hidden={!terbuka}>
         {!makro ? (
           <p className="m3-body">Memuat konteks makro…</p>
         ) : (
@@ -461,21 +446,21 @@ export function BagianMakro({
             {makro.indikator.length === 0 ? (
               <p className="m3-body">Indikator makro belum tersedia dari sumber.</p>
             ) : (
-              <div className="makro-scroll">
-                <table className="makro-table" aria-label="Asumsi vs kenyataan indikator makro">
+              <div className="m3-scroll">
+                <table className="m3-table" aria-label="Asumsi vs kenyataan indikator makro">
                   <caption className="m3-label">
                     asumsi diisi manual (APBN/rujukan) — deviasi = asumsi − terkini
                   </caption>
                   <thead>
                     <tr>
                       <th scope="col">Indikator</th>
-                      <th scope="col" className="makro-num">
+                      <th scope="col" className="m3-num">
                         Asumsi
                       </th>
-                      <th scope="col" className="makro-num">
+                      <th scope="col" className="m3-num">
                         Terkini
                       </th>
-                      <th scope="col" className="makro-num">
+                      <th scope="col" className="m3-num">
                         Deviasi
                       </th>
                       <th scope="col">Tanggal rilis</th>
@@ -508,12 +493,12 @@ export function BagianMakro({
                 }}
               >
                 <h2 className="m3-title">Tren &amp; proyeksi TE</h2>
-                <div className="makro-segmented" role="group" aria-label="Rentang tahun grafik">
+                <div className="m3-segmented" role="group" aria-label="Rentang tahun grafik">
                   {[5, 10].map((n) => (
                     <button
                       key={n}
                       type="button"
-                      className="makro-seg"
+                      className="m3-segment"
                       aria-pressed={rentang === n}
                       onClick={() => setRentang(n as 5 | 10)}
                     >
@@ -542,17 +527,17 @@ export function BagianMakro({
               <h2 className="m3-title" style={{ marginBottom: 12 }}>
                 Pasar
               </h2>
-              <div className="makro-market">
+              <div className="m3-market">
                 {makro.pasar.map((p) => {
                   const arah = arahDeviasi(p.perubahan_ytd_persen);
                   return (
-                    <div className="makro-market-item" key={p.kode}>
+                    <div className="m3-market-item" key={p.kode}>
                       <p className="m3-label">{p.label}</p>
                       <p className="m3-headline" style={{ marginTop: 4 }}>
                         {formatAngka(p.nilai)}
                       </p>
                       <p className="m3-body" style={{ marginTop: 4 }}>
-                        <span className="makro-dev" data-arah={arah}>
+                        <span className="m3-dev" data-arah={arah}>
                           <span aria-hidden>
                             {arah === "naik" ? "▲" : arah === "turun" ? "▼" : "■"}
                           </span>

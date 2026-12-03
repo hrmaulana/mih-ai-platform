@@ -26,8 +26,8 @@ function reply(cost: unknown = 0.001, content = '{"score":0.5}', status = 200) {
 describe("news OpenRouter adapter", () => {
   test("migration uses durable tables and the same transaction lock for reserve/settlement", async () => {
     const sql = await readFile(new URL("../../db/migrations/005_news_budget.sql", import.meta.url), "utf8")
-    expect(sql).toContain("CREATE TABLE news_budget_months")
-    expect(sql).toContain("CREATE TABLE news_budget_calls")
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS news_budget_months")
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS news_budget_calls")
     expect(sql.match(/pg_advisory_xact_lock\(250000, 5\)/g)).toHaveLength(2)
     expect(sql).toContain("250000")
     expect(sql).toContain("Asia/Jakarta")

@@ -23,6 +23,8 @@ services:
       DATABASE_URL: postgres://mih:mih@db:5432/mih
       DATA_DIR: /data
       TRADING_ECONOMICS_KEY: ${TRADING_ECONOMICS_KEY:-}
+      # Ringkasan LLM digest: bawaan MATI (0) selama kunci OpenRouter belum ada.
+      KONTEKS_RINGKASAN_LLM: ${KONTEKS_RINGKASAN_LLM:-0}
     volumes:
       - ./data:/data
     depends_on:

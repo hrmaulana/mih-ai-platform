@@ -241,6 +241,7 @@ test.skipIf(!AKTIF || !RINGKAS_SIAP)(
         keterbatasan: [],
       }),
       klienRingkas,
+      llmAktif: true, // uji jaringan ini memang menguji jalur LLM (bawaan produksi MATI)
       segel: async () => ({ skema: "ar.evidence/1", sha256: "0".repeat(64) }),
     });
 

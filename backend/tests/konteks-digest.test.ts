@@ -18,12 +18,17 @@
  *     butir, batas token keluaran dari news-llm, prompt memuat judul+keterangan;
  *  8. konfigurasi biaya OpenRouter belum lengkap → ringkasan null + keterbatasan;
  *  9. anggaran berita habis (stub) → ringkasan null + keterbatasan.
+ *
+ * Saklar `KONTEKS_RINGKASAN_LLM` (bawaan `'0'`):
+ * 10. bawaan mati → stub LLM TIDAK dipanggil sama sekali, semua `ringkasan: null`,
+ *     `keterbatasan` memuat kalimat eksplisit {@link KETERBATASAN_LLM_MATI}.
  */
 import { beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { applySchema, testDb } from "./helpers";
 import {
   createSusunDigest,
+  KETERBATASAN_LLM_MATI,
   SUBJECT_KIND_DIGEST,
   type ButirDigest,
   type HasilDigest,
@@ -189,6 +194,7 @@ test("2. gempa M>=5 memicu ambang → butir tersusun + diringkas LLM (1x per but
       ),
     ambilBerita: async () => beritaKosong(kunci),
     ambilTitikPanas: async () => titikHasil([], kunci),
+    llmAktif: true, // tes ini menguji jalur LLM; bawaan produksi MATI
     ringkas: async (b: ButirDigest) => {
       dipanggilRingkas.push(b.judul);
       return `RINGKASAN:${b.judul}`;
@@ -247,6 +253,7 @@ test("4. LLM dipanggil maks 5x walau kandidat butir lebih banyak", async () => {
     ambilBahaya: async () => bahaya(banyak, kunci),
     ambilBerita: async () => beritaKosong(kunci),
     ambilTitikPanas: async () => titikHasil([], kunci),
+    llmAktif: true, // tes ini menguji jalur LLM; bawaan produksi MATI
     ringkas: async (b: ButirDigest) => {
       panggilan++;
       return `RINGKASAN:${b.judul}`;
@@ -269,6 +276,7 @@ test("5. LLM gagal → ringkasan null + keterbatasan, digest tetap tersusun", as
     ambilBahaya: async () => bahaya([gempa("g1", 6.2, 1), gempa("g2", 5.5, 3)], kunci),
     ambilBerita: async () => beritaKosong(kunci),
     ambilTitikPanas: async () => titikHasil([], kunci),
+    llmAktif: true, // tes ini menguji jalur LLM; bawaan produksi MATI
     ringkas: async (b: ButirDigest) => {
       n++;
       if (n === 1) throw new Error("LLM tidak menjawab (uji)");
@@ -392,6 +400,7 @@ test("7. ringkasan terisi lewat OpenRouter (stub createNewsLLM): 1 panggilan per
     ambilBerita: async () => beritaKosong(kunci),
     ambilTitikPanas: async () => titikHasil([], kunci),
     klienRingkas,
+    llmAktif: true, // tes ini menguji jalur LLM; bawaan produksi MATI
   });
 
   const hasil = await susun();
@@ -441,6 +450,7 @@ test("8. konfigurasi biaya OpenRouter belum lengkap → ringkasan null + keterba
     ambilBerita: async () => beritaKosong(kunci),
     ambilTitikPanas: async () => titikHasil([], kunci),
     klienRingkas,
+    llmAktif: true, // tes ini menguji jalur LLM; bawaan produksi MATI
   });
 
   const hasil = await susun();
@@ -477,6 +487,7 @@ test("9. anggaran berita habis (stub) → ringkasan null + keterbatasan tanpa me
     ambilBerita: async () => beritaKosong(kunci),
     ambilTitikPanas: async () => titikHasil([], kunci),
     klienRingkas,
+    llmAktif: true, // tes ini menguji jalur LLM; bawaan produksi MATI
   });
 
   const hasil = await susun();
@@ -487,4 +498,49 @@ test("9. anggaran berita habis (stub) → ringkasan null + keterbatasan tanpa me
   expect(jaringan).toBe(0); // pagu ditolak → nol permintaan ke OpenRouter
   expect(db.panggilan.filter((p) => p === "reserve")).toHaveLength(1);
   expect(db.panggilan.filter((p) => p === "finish")).toHaveLength(0);
+});
+
+// --- 10 --------------------------------------------------------------------
+test("10. bawaan KONTEKS_RINGKASAN_LLM=0 → LLM TIDAK dipanggil, ringkasan null, keterbatasan eksplisit", async () => {
+  const kunci = kunciUnik("digest-t10");
+  const sebelumnya = process.env.KONTEKS_RINGKASAN_LLM;
+  delete process.env.KONTEKS_RINGKASAN_LLM; // nilai bawaan: mati
+  try {
+    let panggilan = 0;
+    const susun = createSusunDigest({
+      ambilBahaya: async () => bahaya([gempa("g1", 6.3, 1), gempa("g2", 5.4, 2)], kunci),
+      ambilBerita: async () => beritaKosong(kunci),
+      ambilTitikPanas: async () => titikHasil([], kunci),
+      // Kedua seam LLM harus TIDAK tersentuh saat saklar mati.
+      ringkas: async () => {
+        panggilan++;
+        throw new Error("stub ringkas terpanggil padahal LLM dimatikan");
+      },
+      klienRingkas: {
+        analyze: async () => {
+          panggilan++;
+          throw new Error("klien LLM terpanggil padahal LLM dimatikan");
+        },
+      },
+    });
+
+    const hasil = await susun();
+
+    expect(hasil.ambang_terpenuhi).toBe(true);
+    expect(hasil.butir.length).toBe(2);
+    expect(panggilan).toBe(0); // bukti: nol panggilan LLM
+    expect(hasil.butir.every((b) => b.ringkasan === null)).toBe(true);
+    expect(hasil.keterbatasan).toContain(KETERBATASAN_LLM_MATI);
+    expect(KETERBATASAN_LLM_MATI).toBe(
+      "ringkasan LLM dinonaktifkan (kunci OpenRouter tidak tersedia)",
+    );
+    // Tidak ada galat LLM yang dilaporkan — memang tidak pernah dipanggil.
+    expect(hasil.keterbatasan.some((k) => k.includes("ringkasan LLM gagal"))).toBe(false);
+    // Digest tetap disegel walau tanpa ringkasan.
+    expect(hasil.bukti.skema).toBe("ar.evidence/1");
+    expect(hasil.bukti.sha256).toHaveLength(64);
+  } finally {
+    if (sebelumnya === undefined) delete process.env.KONTEKS_RINGKASAN_LLM;
+    else process.env.KONTEKS_RINGKASAN_LLM = sebelumnya;
+  }
 });
