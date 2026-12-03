@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { PetaKonteks } from "../components/konteks/PetaKonteks";
 import { usePetaIndonesia } from "../components/konteks/usePetaIndonesia";
 import { Provenans } from "../components/konteks/Provenans";
+import { BagianMakro, type KonteksMakro } from "../components/konteks/MakroAsumsi";
 import type { Provinsi } from "../lib/geoindonesia";
 
 /**
@@ -503,6 +504,8 @@ export function KonteksSituasiView({
   galatGaris = null,
   penerbangan = null,
   digest = null,
+  makro = null,
+  onSimpanAsumsiMakro,
   hasilKirim = null,
   mengirimDigest = false,
   onKirimDigest,
@@ -516,6 +519,8 @@ export function KonteksSituasiView({
   galatGaris?: string | null;
   penerbangan?: KonteksPenerbangan | null;
   digest?: KonteksDigest | null;
+  makro?: KonteksMakro | null;
+  onSimpanAsumsiMakro?: (kode: string, tahun: number, nilai: number) => Promise<void>;
   hasilKirim?: HasilKirimDigest | null;
   mengirimDigest?: boolean;
   onKirimDigest?: () => void;
@@ -648,6 +653,11 @@ export function KonteksSituasiView({
           />
         </div>
       </div>
+
+      {/* S11 — blok penuh di bawah peta/berita, terlipat secara bawaan. */}
+      <div className="mt-6">
+        <BagianMakro makro={makro} onSimpanAsumsi={onSimpanAsumsiMakro} />
+      </div>
     </div>
   );
 }
@@ -668,6 +678,7 @@ export default function KonteksSituasi() {
   const [berita, setBerita] = useState<HasilBerita | null>(null);
   const [penerbangan, setPenerbangan] = useState<KonteksPenerbangan | null>(null);
   const [digest, setDigest] = useState<KonteksDigest | null>(null);
+  const [makro, setMakro] = useState<KonteksMakro | null>(null);
   const [hasilKirim, setHasilKirim] = useState<HasilKirimDigest | null>(null);
   const [mengirimDigest, setMengirimDigest] = useState(false);
   const [galat, setGalat] = useState<string[]>([]);
@@ -682,8 +693,9 @@ export default function KonteksSituasi() {
       ambilJson<HasilBerita>("/api/konteks/berita"),
       ambilJson<KonteksPenerbangan>("/api/konteks/penerbangan"),
       ambilJson<KonteksDigest>("/api/konteks/digest"),
+      ambilJson<KonteksMakro>("/api/konteks/makro"),
     ])
-      .then(([b, r, n, p, d]) => {
+      .then(([b, r, n, p, d, m]) => {
         if (batal) return;
         const pesan: string[] = [];
         if (b.status === "fulfilled") setBahaya(b.value);
@@ -696,6 +708,8 @@ export default function KonteksSituasi() {
         else pesan.push(`penerbangan: ${p.reason instanceof Error ? p.reason.message : String(p.reason)}`);
         if (d.status === "fulfilled") setDigest(d.value);
         else pesan.push(`digest: ${d.reason instanceof Error ? d.reason.message : String(d.reason)}`);
+        if (m.status === "fulfilled") setMakro(m.value);
+        else pesan.push(`makro: ${m.reason instanceof Error ? m.reason.message : String(m.reason)}`);
         setGalat(pesan);
       })
       .finally(() => {
@@ -728,6 +742,22 @@ export default function KonteksSituasi() {
     }
   }
 
+  /** Simpan asumsi makro (PUT, khusus admin); galat diteruskan ke baris tabel. */
+  async function simpanAsumsiMakro(kode: string, tahun: number, nilai: number) {
+    const res = await fetch("/api/konteks/makro/asumsi", {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ asumsi: [{ indikator_kode: kode, tahun, nilai }] }),
+    });
+    const badan = (await res.json().catch(() => ({}))) as {
+      asumsi?: KonteksMakro["asumsi"];
+      error?: string;
+    };
+    if (!res.ok) throw new Error(badan.error ?? `HTTP ${res.status}`);
+    if (badan.asumsi) setMakro((lama) => (lama ? { ...lama, asumsi: badan.asumsi! } : lama));
+  }
+
   if (memuat && !bahaya && !ringkasan && !berita && !penerbangan) {
     return <p className="text-sm text-slate-500">Memuat konteks situasi…</p>;
   }
@@ -742,6 +772,8 @@ export default function KonteksSituasi() {
       galatGaris={peta.galat}
       penerbangan={penerbangan}
       digest={digest}
+      makro={makro}
+      onSimpanAsumsiMakro={simpanAsumsiMakro}
       hasilKirim={hasilKirim}
       mengirimDigest={mengirimDigest}
       onKirimDigest={kirimDigestSekarang}

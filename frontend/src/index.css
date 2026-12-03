@@ -22,6 +22,399 @@
   }
 }
 
+/*
+ * Pemetaan peran Material Design 3 → token warna yang SUDAH ADA.
+ * Tidak ada nilai warna baru di sini: seluruhnya var() dari token Tailwind
+ * yang dipakai aplikasi (surface/card → putih, on-surface → slate-900, dst.).
+ */
+:root {
+  --card: var(--color-white);
+  --surface: var(--color-slate-50);
+  --surface-muted: var(--color-slate-100);
+  --text: var(--color-slate-900);
+  --text-muted: var(--color-slate-600);
+  --text-subtle: var(--color-slate-500);
+  --border: var(--color-slate-200);
+  --outline: var(--color-slate-300);
+  --primary: var(--color-blue-900);
+  --on-primary: var(--color-white);
+  --danger: var(--color-rose-700);
+  --success: var(--color-emerald-700);
+  --radius-card: 12px;
+  --radius-field: 8px;
+  --elev-1: var(--shadow-sm);
+}
+
+/* ------------------------------------------------------------------ */
+/* S11 — Material Design 3: Konteks Makro & Asumsi                     */
+/* ------------------------------------------------------------------ */
+
+.makro {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: var(--elev-1);
+  overflow: hidden;
+}
+
+/* List-item M3: seluruh baris adalah target klik ≥ 48dp. */
+.makro-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 16px;
+  border: 0;
+  background: var(--card);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.makro-header:hover {
+  background: var(--surface);
+}
+
+.makro-header:focus-visible,
+.makro-seg:focus-visible,
+.makro-btn:focus-visible,
+.makro-field input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.makro-title {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.makro-sub {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--text-subtle);
+}
+
+.makro-chevron {
+  margin-left: auto;
+  flex: none;
+  color: var(--text-subtle);
+  transition: transform 150ms ease;
+}
+
+.makro-chevron[data-open="true"] {
+  transform: rotate(180deg);
+}
+
+.makro-body {
+  padding: 16px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 24px;
+}
+
+.m3-headline {
+  margin: 0;
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text);
+}
+
+.m3-title {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.m3-body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-muted);
+}
+
+.m3-label {
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+  color: var(--text-subtle);
+  text-transform: uppercase;
+}
+
+/* Chip M3: sumber · tanggal. */
+.m3-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-field);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Segmented button M3 (rentang 5/10 tahun). */
+.makro-segmented {
+  display: inline-flex;
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-field);
+  overflow: hidden;
+}
+
+.makro-seg {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-left: 1px solid var(--outline);
+  background: var(--card);
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.makro-seg:first-child {
+  border-left: 0;
+}
+
+.makro-seg[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.makro-btn {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-field);
+  background: var(--card);
+  color: var(--primary);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.makro-btn:hover {
+  background: var(--surface);
+  border-color: var(--primary);
+}
+
+.makro-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Text field outlined M3 — label mengambang, helper, error. */
+.makro-field {
+  position: relative;
+  display: block;
+  padding-top: 8px;
+}
+
+.makro-field input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-field);
+  background: var(--card);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.makro-field input:focus {
+  border-color: var(--primary);
+  outline: 2px solid var(--primary);
+  outline-offset: 0;
+}
+
+.makro-field label {
+  position: absolute;
+  top: 0;
+  left: 8px;
+  padding: 0 4px;
+  background: var(--card);
+  color: var(--text-subtle);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+}
+
+.makro-field input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.makro-helper {
+  margin: 4px 0 0;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-subtle);
+}
+
+.makro-helper[data-error="true"] {
+  color: var(--danger);
+}
+
+/* Tabel: teks kiri, angka kanan, zebra halus, hover. */
+.makro-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.makro-table caption {
+  text-align: left;
+  padding-bottom: 8px;
+}
+
+.makro-table th {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--outline);
+  color: var(--text-subtle);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.makro-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  vertical-align: middle;
+}
+
+.makro-table tbody tr:nth-child(even) {
+  background: var(--surface);
+}
+
+.makro-table tbody tr:hover {
+  background: var(--surface-muted);
+}
+
+.makro-table .makro-num,
+.makro-table th.makro-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.makro-dev {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.makro-dev[data-arah="naik"] {
+  color: var(--success);
+}
+
+.makro-dev[data-arah="turun"] {
+  color: var(--danger);
+}
+
+.makro-dev[data-arah="datar"] {
+  color: var(--text-subtle);
+}
+
+.makro-chart {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.makro-chart text {
+  fill: var(--text-subtle);
+  font-size: 11px;
+}
+
+.makro-chart .garis-tren {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.makro-chart .garis-proyeksi {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+.makro-chart .sumbu {
+  stroke: var(--outline);
+  stroke-width: 1;
+}
+
+.makro-chart .titik-terakhir {
+  fill: var(--primary);
+}
+
+.makro-market {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.makro-market-item {
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+}
+
+.makro-scroll {
+  overflow-x: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .makro-chevron,
+  .makro-seg,
+  .makro-btn {
+    transition: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .makro-body {
+    padding: 12px;
+  }
+  .m3-headline {
+    font-size: 20px;
+    line-height: 28px;
+  }
+}
+
 /* Mirrors the template's .container — width: min(100% - 32px, var(--max-width)) */
 .container {
   width: min(100% - 32px, 1180px);

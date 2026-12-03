@@ -16,6 +16,7 @@ import {
   createKonteksRoutes,
   type AmbilBahayaFn,
   type AmbilBeritaFn,
+  type AmbilMakroFn,
   type HitungRingkasanFn,
   type KirimDigestFn,
   type SusunDigestFn,
@@ -30,6 +31,7 @@ export function createApp(
     ambilBerita?: AmbilBeritaFn;
     susunDigest?: SusunDigestFn;
     kirimDigest?: KirimDigestFn;
+    ambilMakro?: AmbilMakroFn;
   } = {},
 ) {
   const app = express();
@@ -54,6 +56,7 @@ export function createApp(
       undefined,
       opts.susunDigest,
       opts.kirimDigest,
+      opts.ambilMakro,
     ),
   );
   app.use("/api/admin", adminRoutes);

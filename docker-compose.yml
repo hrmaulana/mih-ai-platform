@@ -22,6 +22,7 @@ services:
     environment:
       DATABASE_URL: postgres://mih:mih@db:5432/mih
       DATA_DIR: /data
+      TRADING_ECONOMICS_KEY: ${TRADING_ECONOMICS_KEY:-}
     volumes:
       - ./data:/data
     depends_on:

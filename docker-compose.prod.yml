@@ -44,6 +44,7 @@ services:
       <<: *proxy-env
       DATABASE_URL: postgres://${POSTGRES_USER:-mih}:${POSTGRES_PASSWORD:-mih}@db:5432/${POSTGRES_DB:-mih}
       DATA_DIR: /data
+      TRADING_ECONOMICS_KEY: ${TRADING_ECONOMICS_KEY:-}
     volumes:
       - appdata:/data
     depends_on:
