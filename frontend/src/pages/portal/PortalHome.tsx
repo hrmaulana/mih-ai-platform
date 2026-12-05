@@ -225,13 +225,6 @@ export default function PortalHome() {
         src="https://ewsinflasi.bappenas.go.id/inflasi.html"
       />
 
-      {user && (
-        <PortalEmbedSection
-          title="Hilirisasi 18 Komoditas Prioritas"
-          src="https://hilirisasi.tatakelolapmp.workers.dev"
-        />
-      )}
-
       {/* ===== Early Warning Widget ===== */}
       {user && (
       <section className="section" style={{ background: "#f8fafc", paddingTop: 20, paddingBottom: 40 }}>
