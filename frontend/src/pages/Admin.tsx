@@ -70,7 +70,19 @@ function splitLines(s: string): string[] {
   return s.split("\n").map((l) => l.trim()).filter(Boolean);
 }
 
+/** Bagian CMS — dipakai untuk navigasi tab supaya tidak perlu menggulir jauh. */
+type TabCms = "layanan" | "konten" | "pengguna" | "token" | "log";
+
+const TAB_CMS: { id: TabCms; label: string; keterangan: string }[] = [
+  { id: "layanan", label: "Layanan", keterangan: "Kelola layanan publik di portal" },
+  { id: "konten", label: "Konten", keterangan: "Berita & publikasi" },
+  { id: "pengguna", label: "Pengguna", keterangan: "Akun & peran" },
+  { id: "token", label: "Token API", keterangan: "Token akses agen AI" },
+  { id: "log", label: "Log Pemakaian", keterangan: "Riwayat pemakaian token" },
+];
+
 export default function Admin() {
+  const [tab, setTab] = useState<TabCms>("layanan");
   const [users, setUsers] = useState<User[]>([]);
   const [tokens, setTokens] = useState<Token[]>([]);
   const [logs, setLogs] = useState<any[]>([]);
@@ -264,13 +276,41 @@ export default function Admin() {
     <div>
       <PageHeader eyebrow="KONTROL AKSES" title="Admin" />
 
+      {/* Navigasi bagian CMS — tetap terlihat saat menggulir */}
+      <nav
+        aria-label="Bagian CMS"
+        className="sticky top-0 z-10 -mx-1 mb-6 flex flex-wrap gap-1 border-b border-slate-200 bg-white/95 px-1 py-2 backdrop-blur"
+      >
+        {TAB_CMS.map((t) => {
+          const aktif = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              aria-current={aktif ? "page" : undefined}
+              title={t.keterangan}
+              className={
+                "rounded-full px-4 py-1.5 text-sm font-semibold transition " +
+                (aktif
+                  ? "bg-blue-900 text-white shadow-sm"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900")
+              }
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </nav>
+
       <div className="space-y-8">
         {error && <ErrorBanner>{error}</ErrorBanner>}
 
         {/* Kelola layanan publik (menu Layanan di portal) */}
-        <LayananAdminPanel />
+        {tab === "layanan" && <LayananAdminPanel />}
 
         {/* Kelola konten publik */}
+        {tab === "konten" && (
         <Card interactive={false} className="p-5">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-extrabold text-slate-600">Kelola Konten Publik</h2>
@@ -419,8 +459,10 @@ export default function Admin() {
             </table>
           </div>
         </Card>
+        )}
 
         {/* Manajemen user */}
+        {tab === "pengguna" && (
         <Card interactive={false} className="p-5">
           <h2 className="text-sm font-extrabold text-slate-600">Manajemen User</h2>
           <form onSubmit={createUser} className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -530,8 +572,10 @@ export default function Admin() {
             </table>
           </div>
         </Card>
+        )}
 
         {/* Generate token */}
+        {tab === "token" && (<>
         <Card interactive={false} className="p-5">
           <h2 className="text-sm font-extrabold text-slate-600">Generate token</h2>
           <div className="mt-4 grid items-end gap-3 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)_auto]">
@@ -598,8 +642,10 @@ export default function Admin() {
             </table>
           </div>
         </Card>
+        </>)}
 
         {/* Log pemakaian */}
+        {tab === "log" && (
         <Card interactive={false} className="p-5">
           <h2 className="text-sm font-extrabold text-slate-600">Log pemakaian</h2>
           <div className="mt-3 max-h-96 overflow-auto">
@@ -627,6 +673,7 @@ export default function Admin() {
             </table>
           </div>
         </Card>
+        )}
       </div>
     </div>
   );
