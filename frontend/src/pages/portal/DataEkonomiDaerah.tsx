@@ -60,7 +60,6 @@ export default function DataEkonomiDaerah() {
   const [daftarSektor, setDaftarSektor] = useState<string[]>([]);
   const [provinsi, setProvinsi] = useState("Jawa Tengah");
   const [level, setLevel] = useState<"indonesia" | "provinsi">("indonesia");
-  const [daftarProvinsi, setDaftarProvinsi] = useState<string[]>([]);
   const [agregatProvinsi, setAgregatProvinsi] = useState<{ provinsi: string; nilai: number | null }[]>([]);
   const [perbandingan, setPerbandingan] = useState<BarisPerbandingan[]>([]);
   const [memuat, setMemuat] = useState(true);
@@ -97,15 +96,6 @@ export default function DataEkonomiDaerah() {
     let batal = false;
     setMemuat(true);
     setGalat("");
-    fetch("/api/ekonomi/wilayah")
-      .then((r) => r.json())
-      .then((d) => {
-        if (batal) return;
-        const set = new Set<string>();
-        for (const w of d.wilayah ?? []) if (w.provinsi) set.add(w.provinsi);
-        setDaftarProvinsi([...set].sort());
-      })
-      .catch(() => {});
     const kat = indikator.startsWith("pdrb_") && sektor ? `&kategori=${encodeURIComponent(sektor)}` : "";
     fetch(`/api/ekonomi/perbandingan?indikator=${indikator}&provinsi=${encodeURIComponent(provinsi)}${kat}`)
       .then((r) => r.json())
@@ -195,12 +185,17 @@ export default function DataEkonomiDaerah() {
               ))}
             </select>
           )}
-          <select value={provinsi} onChange={(e) => setProvinsi(e.target.value)}
-            className="h-10 w-full rounded-full border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:w-48">
-            {(daftarProvinsi.length ? daftarProvinsi : ["Jawa Tengah"]).map((p) => (
-              <option key={p} value={p}>{p}</option>
-            ))}
-          </select>
+          {/* Provinsi TIDAK memakai dropdown — dipilih dengan klik di peta
+              (Indonesia → klik provinsi → kabupaten). */}
+          {level === "provinsi" && (
+            <span className="flex h-10 items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-4 text-sm font-bold text-blue-900">
+              {provinsi}
+              <button onClick={() => { setLevel("indonesia"); setSorot(null); }}
+                className="text-blue-700 hover:text-blue-900" title="Kembali ke Indonesia">
+                ✕
+              </button>
+            </span>
+          )}
         </div>
       </div>
 
