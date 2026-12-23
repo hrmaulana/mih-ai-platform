@@ -145,7 +145,7 @@ export default function DataEkonomiDaerah() {
   }, [perbandingan]);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 pb-20 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-[1800px] px-4 py-8 pb-20 sm:px-6 lg:px-8">
       {/* judul + filter */}
       <div className="flex flex-wrap items-end justify-between gap-4 pb-5">
         <div>
@@ -190,8 +190,12 @@ export default function DataEkonomiDaerah() {
         <Kartu label="Wilayah berdata" nilai={String(ringkas?.jumlah ?? 0)} satuan="kabupaten/kota" />
       </div>
 
-      {/* peta — lebar penuh, diperbesar */}
-      <div className="mt-6 rounded-[22px] border border-slate-200 bg-white p-5">
+      {/* tata letak 2 kolom: kiri = peta + rincian, kanan = tabel (scroll sendiri) */}
+      <div className="mt-6 grid gap-6 lg:grid-cols-[1.45fr_1fr]">
+        {/* ── kolom kiri ── */}
+        <div className="space-y-6">
+      {/* peta */}
+      <div className="rounded-[22px] border border-slate-200 bg-white p-5">
         <h2 className="mb-3 text-sm font-extrabold text-slate-600">
           Sebaran {LABEL[indikator]}
           {indikator.startsWith("pdrb_") && sektor ? ` — ${sektor}` : ""} — {provinsi}
@@ -228,7 +232,7 @@ export default function DataEkonomiDaerah() {
 
       {/* rincian wilayah terpilih (Cara A) */}
       {sorot && (
-        <div className="mt-6 rounded-[22px] border border-slate-200 bg-white p-5">
+        <div className="rounded-[22px] border border-slate-200 bg-white p-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-[11px] font-extrabold uppercase tracking-widest text-blue-900">Rincian wilayah</p>
@@ -322,8 +326,10 @@ export default function DataEkonomiDaerah() {
         </div>
       )}
 
-      {/* tabel perbandingan */}
-      <div className="mt-6 rounded-[22px] border border-slate-200 bg-white p-5">
+        </div>
+
+        {/* ── kolom kanan: tabel perbandingan ── */}
+        <div className="rounded-[22px] border border-slate-200 bg-white p-5">
         <h2 className="mb-4 text-sm font-extrabold text-slate-600">
           Perbandingan kabupaten/kota — {LABEL[indikator]}
           {indikator.startsWith("pdrb_") && sektor ? ` · ${sektor}` : ""}
@@ -336,7 +342,7 @@ export default function DataEkonomiDaerah() {
             Belum ada data untuk {provinsi}. Pengambilan otomatis berjalan setiap hari.
           </p>
         ) : (
-          <div className="max-h-[460px] overflow-auto">
+          <div className="max-h-[420px] overflow-auto lg:max-h-[calc(100vh-330px)]">
             <table className="w-full border-collapse text-sm">
               <thead className="sticky top-0 bg-white">
                 <tr>
@@ -380,6 +386,7 @@ export default function DataEkonomiDaerah() {
             dan dapat direvisi BPS.
           </span>
         </p>
+        </div>
       </div>
     </div>
   );
