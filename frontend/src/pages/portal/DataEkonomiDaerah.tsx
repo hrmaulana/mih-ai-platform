@@ -147,11 +147,11 @@ export default function DataEkonomiDaerah() {
   return (
     <div className="mx-auto max-w-[1800px] px-4 py-8 pb-20 sm:px-6 lg:px-8">
       {/* judul + filter */}
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-5">
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-4">
         <div>
-          <p className="text-xs font-extrabold uppercase tracking-widest text-blue-900">Dashboard</p>
-          <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-slate-900">Data Ekonomi Daerah</h1>
-          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-600">
+          <p className="text-[10px] font-extrabold uppercase tracking-widest text-blue-900">Dashboard</p>
+          <h1 className="mt-0.5 text-2xl font-extrabold tracking-tight text-slate-900">Data Ekonomi Daerah</h1>
+          <p className="mt-0.5 text-[13px] leading-snug text-slate-600">
             Indikator ekonomi daerah bersumber dari Badan Pusat Statistik.
           </p>
         </div>
@@ -181,7 +181,7 @@ export default function DataEkonomiDaerah() {
       </div>
 
       {/* kartu kunci */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kartu label={`${LABEL[indikator]} — tertinggi`} nilai={ringkas?.tertinggi?.nama_tampil ?? ringkas?.tertinggi?.nama_wilayah ?? "—"}
           nilai2={ringkas?.tertinggi ? fmt(ringkas.tertinggi.nilai) : "—"} satuan={SATUAN[indikator]} />
         <Kartu label="Rata-rata" nilai={fmtRingkas(ringkas?.rata)} satuan={SATUAN[indikator]} />
@@ -191,9 +191,9 @@ export default function DataEkonomiDaerah() {
       </div>
 
       {/* tata letak 2 kolom: kiri = peta + rincian, kanan = tabel (scroll sendiri) */}
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1.45fr_1fr]">
+      <div className="mt-4 grid gap-5 lg:grid-cols-[1.45fr_1fr]">
         {/* ── kolom kiri ── */}
-        <div className="space-y-6">
+        <div className="space-y-5">
       {/* peta */}
       <div className="rounded-[22px] border border-slate-200 bg-white p-5">
         <h2 className="mb-3 text-sm font-extrabold text-slate-600">
@@ -402,11 +402,11 @@ function sedangDisorot(baris: BarisPerbandingan, terpilih: string | null, hover:
 /* ── komponen kecil ── */
 function Kartu({ label, nilai, nilai2, satuan }: { label: string; nilai: string; nilai2?: string; satuan: string }) {
   return (
-    <div className="rounded-[22px] border border-slate-200 bg-white p-5">
-      <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-500">{label}</p>
-      <p className="mt-2 text-2xl font-extrabold tracking-tight text-blue-950">{nilai2 ?? nilai}</p>
-      {nilai2 && <p className="mt-1 text-xs font-semibold text-slate-600">{nilai}</p>}
-      <p className="mt-1 text-xs font-semibold text-slate-500">{satuan}</p>
+    <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
+      <p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">{label}</p>
+      <p className="mt-1 text-lg font-extrabold leading-tight tracking-tight text-blue-950">{nilai2 ?? nilai}</p>
+      {nilai2 && <p className="text-[11px] font-semibold text-slate-600">{nilai}</p>}
+      <p className="text-[11px] font-semibold text-slate-500">{satuan}</p>
     </div>
   );
 }
