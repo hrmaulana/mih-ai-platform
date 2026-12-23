@@ -12,6 +12,7 @@ import earlyWarningRoutes from "./routes/early-warning";
 import pantauBeritaRoutes from "./routes/pantau-berita";
 import feedbackRoutes from "./routes/feedback";
 import layananRoutes, { layananAdminRouter } from "./routes/layanan";
+import { ekonomiRoutes } from "./routes/ekonomi";
 import {
   createKonteksRoutes,
   type AmbilBahayaFn,
@@ -47,6 +48,8 @@ export function createApp(
   app.use("/api", pantauBeritaRoutes);
   app.use("/api", feedbackRoutes);
   app.use("/api", layananRoutes);
+  // Data Ekonomi Daerah — read-only, data publik dari BPS
+  app.use("/api", ekonomiRoutes);
   app.use(
     "/api",
     createKonteksRoutes(

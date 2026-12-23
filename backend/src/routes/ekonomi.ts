@@ -1,0 +1,145 @@
+/**
+ * Endpoint Data Ekonomi Daerah — READ-ONLY.
+ *
+ * Hanya membaca tabel `ekonomi_daerah` (cache dari BPS).
+ * TIDAK mengubah tabel/endpoint lain. Tidak ada operasi tulis.
+ *
+ * Rute:
+ *   GET /api/ekonomi/ringkasan?kode=3310&indikator=pdrb_berlaku
+ *   GET /api/ekonomi/wilayah?provinsi=Jawa Tengah
+ *   GET /api/ekonomi/daftar?indikator=ipm&provinsi=Jawa Tengah
+ *   GET /api/ekonomi/tren?kode=3310&indikator=pdrb_berlaku&kategori=TOTAL PDRB
+ *   GET /api/ekonomi/perbandingan?provinsi=Jawa Tengah&indikator=ipm
+ *   GET /api/ekonomi/status
+ */
+import { Router } from "express";
+import { pool } from "../db";
+
+export const ekonomiRoutes = Router();
+
+const INDIKATOR_SAH = new Set([
+  "pdrb_berlaku", "pdrb_konstan", "ipm", "kemiskinan_p0", "penduduk",
+]);
+
+function angka(v: unknown): number | null {
+  if (v === null || v === undefined) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** GET /api/ekonomi/status — ketersediaan data & waktu pengambilan terakhir */
+ekonomiRoutes.get("/status", async (_req, res) => {
+  try {
+    const isi = await pool.query<{ indikator: string; baris: string; wilayah: string; terakhir: string | null }>(
+      `SELECT indikator, count(*)::text AS baris, count(DISTINCT kode_wilayah)::text AS wilayah,
+              max(diambil_pada)::text AS terakhir
+         FROM ekonomi_daerah GROUP BY indikator ORDER BY indikator`,
+    );
+    const meta = await pool.query<{ status: string; jumlah: string }>(
+      `SELECT status, count(*)::text AS jumlah FROM ekonomi_ambil_meta GROUP BY status`,
+    );
+    res.json({
+      indikator: isi.rows.map((r) => ({
+        nama: r.indikator,
+        baris: Number(r.baris),
+        wilayah: Number(r.wilayah),
+        terakhir_diambil: r.terakhir,
+      })),
+      pengambilan: Object.fromEntries(meta.rows.map((r) => [r.status, Number(r.jumlah)])),
+      sumber: "BPS",
+    });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+/** GET /api/ekonomi/wilayah?provinsi= — daftar wilayah yang punya data */
+ekonomiRoutes.get("/wilayah", async (req, res) => {
+  try {
+    const provinsi = String(req.query.provinsi ?? "").trim();
+    const r = await pool.query<{ kode_wilayah: string; nama_wilayah: string; provinsi: string | null }>(
+      provinsi
+        ? `SELECT DISTINCT kode_wilayah, nama_wilayah, provinsi
+             FROM ekonomi_daerah WHERE provinsi = $1 ORDER BY kode_wilayah`
+        : `SELECT DISTINCT kode_wilayah, nama_wilayah, provinsi
+             FROM ekonomi_daerah ORDER BY kode_wilayah`,
+      provinsi ? [provinsi] : [],
+    );
+    res.json({ jumlah: r.rows.length, wilayah: r.rows });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+/** GET /api/ekonomi/ringkasan?kode= — nilai terbaru semua indikator untuk satu wilayah */
+ekonomiRoutes.get("/ringkasan", async (req, res) => {
+  try {
+    const kode = String(req.query.kode ?? "").trim();
+    if (!kode) return res.status(400).json({ error: "parameter kode wajib" });
+
+    const r = await pool.query<{
+      indikator: string; kategori: string; periode: string; nilai: string; satuan: string | null; tahun_data: number | null;
+    }>(
+      `SELECT DISTINCT ON (indikator, kategori)
+              indikator, kategori, periode, nilai::text, satuan, tahun_data
+         FROM ekonomi_daerah
+        WHERE kode_wilayah = $1
+        ORDER BY indikator, kategori, tahun_data DESC NULLS LAST, periode DESC`,
+      [kode],
+    );
+    res.json({ kode_wilayah: kode, jumlah: r.rows.length,
+      data: r.rows.map((x) => ({ ...x, nilai: angka(x.nilai) })) });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+/** GET /api/ekonomi/tren?kode=&indikator=&kategori= — deret waktu */
+ekonomiRoutes.get("/tren", async (req, res) => {
+  try {
+    const kode = String(req.query.kode ?? "").trim();
+    const indikator = String(req.query.indikator ?? "").trim();
+    const kategori = String(req.query.kategori ?? "").trim();
+    if (!kode || !INDIKATOR_SAH.has(indikator)) {
+      return res.status(400).json({ error: "parameter kode & indikator wajib (indikator tidak dikenal)" });
+    }
+    const r = await pool.query<{ periode: string; nilai: string; satuan: string | null; tahun_data: number | null }>(
+      `SELECT periode, nilai::text, satuan, tahun_data
+         FROM ekonomi_daerah
+        WHERE kode_wilayah = $1 AND indikator = $2 AND kategori = $3
+        ORDER BY tahun_data, periode`,
+      [kode, indikator, kategori],
+    );
+    res.json({ kode_wilayah: kode, indikator, kategori,
+      data: r.rows.map((x) => ({ ...x, nilai: angka(x.nilai) })) });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+/** GET /api/ekonomi/perbandingan?provinsi=&indikator= — tabel perbandingan antar wilayah */
+ekonomiRoutes.get("/perbandingan", async (req, res) => {
+  try {
+    const provinsi = String(req.query.provinsi ?? "").trim();
+    const indikator = String(req.query.indikator ?? "ipm").trim();
+    if (!INDIKATOR_SAH.has(indikator)) {
+      return res.status(400).json({ error: "indikator tidak dikenal" });
+    }
+    const r = await pool.query<{
+      kode_wilayah: string; nama_wilayah: string; nilai: string; satuan: string | null; periode: string; tahun_data: number | null;
+    }>(
+      `SELECT DISTINCT ON (kode_wilayah)
+              kode_wilayah, nama_wilayah, nilai::text, satuan, periode, tahun_data
+         FROM ekonomi_daerah
+        WHERE indikator = $1 AND ($2 = '' OR provinsi = $2) AND kategori = ''
+        ORDER BY kode_wilayah, tahun_data DESC NULLS LAST, periode DESC`,
+      [indikator, provinsi],
+    );
+    const data = r.rows
+      .map((x) => ({ ...x, nilai: angka(x.nilai) }))
+      .sort((a, b) => (b.nilai ?? -Infinity) - (a.nilai ?? -Infinity));
+    res.json({ provinsi, indikator, jumlah: data.length, data });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
