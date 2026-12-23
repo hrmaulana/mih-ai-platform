@@ -108,7 +108,7 @@ export default function DataEkonomiDaerah() {
   useEffect(() => {
     if (!sorot) { setDetail(null); return; }
     const baris = perbandingan.find(
-      (r) => normalisasiNama(r.nama_wilayah) === normalisasiNama(sorot),
+      (r) => kunciPeta(r.nama_tampil ?? r.nama_wilayah) === kunciPeta(sorot),
     );
     if (!baris) { setDetail(null); return; }
     let batal = false;
@@ -139,7 +139,7 @@ export default function DataEkonomiDaerah() {
   const nilaiPeta = useMemo(() => {
     const m: Record<string, number> = {};
     for (const r of perbandingan) {
-      if (r.nilai !== null) m[normalisasiNama(r.nama_wilayah)] = r.nilai;
+      if (r.nilai !== null) m[kunciPeta(r.nama_tampil ?? r.nama_wilayah)] = r.nilai;
     }
     return m;
   }, [perbandingan]);
@@ -350,7 +350,7 @@ export default function DataEkonomiDaerah() {
               <tbody>
                 {perbandingan.map((r, i) => (
                   <tr key={r.kode_wilayah}
-                    className={sedangDisorot(r.nama_wilayah, sorot, hover) ? "bg-blue-50" : undefined}>
+                    className={sedangDisorot(r, sorot, hover) ? "bg-blue-50" : undefined}>
                     <td className="border-b border-slate-100 px-3 py-2 font-bold text-slate-400">{i + 1}</td>
                     <td className="border-b border-slate-100 px-3 py-2 font-semibold text-slate-800">{r.nama_tampil ?? r.nama_wilayah}</td>
                     <td className="border-b border-slate-100 px-3 py-2 text-right font-semibold tabular-nums text-slate-900">{fmt(r.nilai)}</td>
@@ -380,10 +380,10 @@ export default function DataEkonomiDaerah() {
 }
 
 /** baris tabel disorot bila wilayahnya dipilih (klik) atau di-hover di peta */
-function sedangDisorot(namaBaris: string, terpilih: string | null, hover: string | null): boolean {
-  const a = normalisasiNama(namaBaris);
-  return (!!terpilih && normalisasiNama(terpilih) === a) ||
-         (!!hover && normalisasiNama(hover) === a);
+function sedangDisorot(baris: BarisPerbandingan, terpilih: string | null, hover: string | null): boolean {
+  const a = kunciPeta(baris.nama_tampil ?? baris.nama_wilayah);
+  return (!!terpilih && kunciPeta(terpilih) === a) ||
+         (!!hover && kunciPeta(hover) === a);
 }
 
 /* ── komponen kecil ── */
@@ -469,15 +469,15 @@ function PetaSebaran({
   return (
     <svg viewBox={`${vx} ${vy} ${vw} ${vh}`} className="block w-full">
       {kab.map((k, i) => {
-        const v = nilai[normalisasiNama(k.nama)];
-        const aktif = terpilih && normalisasiNama(terpilih) === normalisasiNama(k.nama);
+        const v = nilai[kunciPeta(k.nama)];
+        const aktif = terpilih && kunciPeta(terpilih) === kunciPeta(k.nama);
         // warna: makin tinggi makin gelap (skala biru, token MIH)
         let isi = "#f1f5f9";                       // tanpa data
         if (Number.isFinite(v)) {
           const rasio = maks === min ? 0.5 : (v - min) / (maks - min);
           isi = SKALA_BIRU[Math.min(SKALA_BIRU.length - 1, Math.floor(rasio * SKALA_BIRU.length))];
         }
-        const diHover = hoverNama && normalisasiNama(hoverNama) === normalisasiNama(k.nama);
+        const diHover = hoverNama && kunciPeta(hoverNama) === kunciPeta(k.nama);
         return (
           <path key={`${k.nama}-${i}`} d={k.d}
             fill={aktif ? "#1e3a8a" : isi}
@@ -523,10 +523,14 @@ function jalurGeometri(g: GeometriKab): string {
   return d;
 }
 
-/** samakan nama: buang awalan Kab./Kota & tanda baca, huruf kecil */
-function normalisasiNama(s: string): string {
+/** kunci pencocokan nama antara data BPS dan batas peta.
+ *  GeoJSON memakai "Kota Semarang" & "Semarang" (kabupaten tanpa awalan),
+ *  sedangkan data BPS polos ("Semarang" untuk keduanya).
+ *  Maka: awalan "Kota" DIPERTAHANKAN, awalan "Kab." DIBUANG. */
+function kunciPeta(s: string): string {
   return s.toLowerCase()
-    .replace(/^(kabupaten|kab\.?|kota)\s+/i, "")
+    .replace(/^kabupaten\s+/i, "")
+    .replace(/^kab\.\s*/i, "")
     .replace(/[^a-z0-9 ]/g, "")
     .trim();
 }
