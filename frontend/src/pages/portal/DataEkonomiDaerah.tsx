@@ -99,7 +99,7 @@ export default function DataEkonomiDaerah() {
   const nilaiMaks = perbandingan.length ? Math.max(...perbandingan.map((x) => x.nilai ?? 0)) : 1;
 
   return (
-    <div className="pb-20">
+    <div className="mx-auto max-w-7xl px-4 py-8 pb-20 sm:px-6 lg:px-8">
       {/* judul + filter */}
       <div className="flex flex-wrap items-end justify-between gap-4 pb-5">
         <div>
