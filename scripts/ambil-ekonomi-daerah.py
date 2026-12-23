@@ -45,39 +45,70 @@ PDRB_SEKTOR = {
     "2022": "TOTAL PDRB",
 }
 
-def env_key():
-    k = os.environ.get("MCP_TRANSROUTER_API_KEY", "").strip()
-    if k:
-        return k
-    p = "/home/hrmaulana/.hermes/.env"
-    if os.path.exists(p):
-        for line in open(p):
-            if line.startswith("MCP_TRANSROUTER_API_KEY"):
-                return line.split("=", 1)[1].strip().strip('"').strip("'")
-    sys.exit("✗ MCP_TRANSROUTER_API_KEY tidak ditemukan")
+def env_keys():
+    """Muat SEMUA kunci MCP (mendukung beberapa akun → kuota harian berganda)."""
+    kunci = []
+    for nama in ("MCP_TRANSROUTER_API_KEY", "MCP_TRANSROUTER_API_KEY_2",
+                 "MCP_TRANSROUTER_API_KEY_3", "MCP_TRANSROUTER_API_KEY_4"):
+        v = os.environ.get(nama, "").strip()
+        if v:
+            kunci.append(v)
+    if not kunci:
+        p = "/home/hrmaulana/.hermes/.env"
+        if os.path.exists(p):
+            isi = {}
+            for line in open(p):
+                if "=" in line and line.strip().startswith("MCP_TRANSROUTER_API_KEY"):
+                    n, v = line.split("=", 1)
+                    isi[n.strip()] = v.strip().strip('"').strip("'")
+            for nama in sorted(isi):
+                kunci.append(isi[nama])
+    if not kunci:
+        sys.exit("✗ Tidak ada kunci MCP_TRANSROUTER_API_KEY")
+    return kunci
 
-KEY = env_key()
+KEYS = env_keys()
+KEY_IDX = [0]          # indeks kunci aktif (list agar bisa diubah di fungsi)
+
+def key_aktif():
+    return KEYS[KEY_IDX[0]]
+
+def kunci_berikut():
+    """Pindah ke kunci berikutnya; True kalau masih ada kunci lain."""
+    if KEY_IDX[0] + 1 < len(KEYS):
+        KEY_IDX[0] += 1
+        print(f"    ↻ batas harian kunci #{KEY_IDX[0]} tercapai → pindah ke kunci #{KEY_IDX[0] + 1}")
+        return True
+    return False
 
 def mcp(tool, **kw):
-    b = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-         "params": {"name": tool, "arguments": kw}}
-    r = urllib.request.Request(MCP, data=json.dumps(b).encode(),
-        headers={"Content-Type": "application/json",
-                 "Accept": "application/json, text/event-stream",
-                 "Authorization": "Bearer " + KEY}, method="POST")
-    with urllib.request.urlopen(r, timeout=90) as x:
-        raw = x.read().decode()
-        if raw.startswith("event:") or "\ndata:" in raw:
-            for ln in raw.splitlines():
-                if ln.startswith("data:"):
-                    d = json.loads(ln[5:].strip()); break
-        else:
-            d = json.loads(raw)
-    t = "".join(c.get("text", "") for c in d.get("result", {}).get("content", []))
-    try:
-        return json.loads(t)
-    except Exception:
-        return t
+    """Panggil tool MCP. Bila kena batas harian, otomatis pindah kunci."""
+    while True:
+        b = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+             "params": {"name": tool, "arguments": kw}}
+        r = urllib.request.Request(MCP, data=json.dumps(b).encode(),
+            headers={"Content-Type": "application/json",
+                     "Accept": "application/json, text/event-stream",
+                     "Authorization": "Bearer " + key_aktif()}, method="POST")
+        try:
+            with urllib.request.urlopen(r, timeout=90) as x:
+                raw = x.read().decode()
+                if raw.startswith("event:") or "\ndata:" in raw:
+                    for ln in raw.splitlines():
+                        if ln.startswith("data:"):
+                            d = json.loads(ln[5:].strip()); break
+                else:
+                    d = json.loads(raw)
+        except Exception as e:
+            return {"status": "Error", "message": f"{type(e).__name__}: {str(e)[:150]}"}
+        t = "".join(c.get("text", "") for c in d.get("result", {}).get("content", []))
+        # deteksi batas harian → pindah kunci lalu ulangi
+        if "batas harian" in t.lower() and kunci_berikut():
+            continue
+        try:
+            return json.loads(t)
+        except Exception:
+            return t
 
 def psql(sql):
     r = subprocess.run(["docker", "exec", "-i", DB, "psql", "-v", "ON_ERROR_STOP=1",
