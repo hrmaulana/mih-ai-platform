@@ -275,6 +275,12 @@ export interface ExternalLink {
     };
     const dashboards = [
       {
+        slug: "data-ekonomi-daerah",
+        title: "Data Ekonomi Daerah",
+        url: "/dashboard/data-ekonomi-daerah",
+        status: "private"
+      },
+      {
         slug: "kinerja",
         title: "Dashboard Kinerja",
         url: "https://dashboardkinerja.tatakelolapmp.workers.dev/",

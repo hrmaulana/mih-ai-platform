@@ -49,7 +49,8 @@ export function createApp(
   app.use("/api", feedbackRoutes);
   app.use("/api", layananRoutes);
   // Data Ekonomi Daerah — read-only, data publik dari BPS
-  app.use("/api", ekonomiRoutes);
+  // (prefix /api/ekonomi agar rutenya menjadi /api/ekonomi/status, dst.)
+  app.use("/api/ekonomi", ekonomiRoutes);
   app.use(
     "/api",
     createKonteksRoutes(

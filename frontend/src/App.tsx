@@ -30,6 +30,7 @@ import PortalLayanan from "./pages/portal/PortalLayanan";
 import PortalDashboard from "./pages/portal/PortalDashboard";
 import EarlyWarning from "./pages/portal/EarlyWarning";
 import KonteksSituasi from "./pages/KonteksSituasi";
+import DataEkonomiDaerah from "./pages/portal/DataEkonomiDaerah";
 import RenstraPmp from "./pages/portal/RenstraPmp";
 const RenstraDigital = lazy(() => import("./pages/portal/RenstraDigital"));
 import { externalDashboards, portalImages } from "./data/portal";
@@ -266,6 +267,9 @@ const portalRoutes = [
       </Suspense>
     }
   />,
+  // Data Ekonomi Daerah — halaman internal (bukan iframe), didaftarkan SEBELUM
+  // wildcard /dashboard/:slug agar tidak tertangkap route dashboard eksternal.
+  <Route key="data-ekonomi" path="/dashboard/data-ekonomi-daerah" element={<DataEkonomiDaerah />} />,
   <Route key="dashboard-slug" path="/dashboard/:slug" element={<DashboardRoute />} />,
 ];
 
