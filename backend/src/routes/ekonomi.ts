@@ -115,6 +115,69 @@ ekonomiRoutes.get("/ringkasan", async (req, res) => {
   }
 });
 
+/** GET /api/ekonomi/rincian?kode= — rincian satu kabupaten/kota
+ *  Mengembalikan: (a) nilai terbaru 4 indikator utama, (b) seluruh sektor PDRB. */
+ekonomiRoutes.get("/rincian", async (req, res) => {
+  try {
+    const kode = String(req.query.kode ?? "").trim();
+    if (!kode) return res.status(400).json({ error: "parameter kode wajib" });
+
+    // (a) indikator utama (satu nilai terbaru per indikator)
+    // PDRB: pakai baris TOTAL PDRB (bukan satu sektor); indikator lain kategori ''.
+    const utama = await pool.query<{
+      indikator: string; nilai: string; satuan: string | null; periode: string; tahun_data: number | null;
+    }>(
+      `SELECT DISTINCT ON (indikator)
+              indikator, nilai::text, satuan, periode, tahun_data
+         FROM ekonomi_daerah
+        WHERE kode_wilayah = $1
+          AND indikator IN ('pdrb_berlaku','ipm','kemiskinan_p0','penduduk')
+          AND kategori = CASE WHEN indikator = 'pdrb_berlaku' THEN 'TOTAL PDRB' ELSE '' END
+        ORDER BY indikator, tahun_data DESC NULLS LAST, periode DESC`,
+      [kode],
+    );
+
+    // (b) sektor PDRB (kecuali baris TOTAL, ditampilkan terpisah)
+    const sektor = await pool.query<{ kategori: string; nilai: string; satuan: string | null; periode: string }>(
+      `SELECT DISTINCT ON (kategori)
+              kategori, nilai::text, satuan, periode
+         FROM ekonomi_daerah
+        WHERE kode_wilayah = $1 AND indikator = 'pdrb_berlaku'
+          AND kategori <> '' AND kategori <> 'TOTAL PDRB'
+        ORDER BY kategori, tahun_data DESC NULLS LAST, periode DESC`,
+      [kode],
+    );
+
+    const total = await pool.query<{ nilai: string; periode: string; satuan: string | null }>(
+      `SELECT nilai::text, periode, satuan
+         FROM ekonomi_daerah
+        WHERE kode_wilayah = $1 AND indikator = 'pdrb_berlaku' AND kategori = 'TOTAL PDRB'
+        ORDER BY tahun_data DESC NULLS LAST, periode DESC LIMIT 1`,
+      [kode],
+    );
+
+    const nama = await pool.query<{ nama_wilayah: string; provinsi: string | null }>(
+      `SELECT nama_wilayah, provinsi FROM ekonomi_daerah WHERE kode_wilayah = $1 LIMIT 1`,
+      [kode],
+    );
+
+    res.json({
+      kode_wilayah: kode,
+      nama_wilayah: nama.rows[0]?.nama_wilayah ?? "",
+      provinsi: nama.rows[0]?.provinsi ?? null,
+      utama: utama.rows.map((x) => ({ ...x, nilai: angka(x.nilai) })),
+      total_pdrb: total.rows[0]
+        ? { ...total.rows[0], nilai: angka(total.rows[0].nilai) }
+        : null,
+      sektor: sektor.rows
+        .map((x) => ({ ...x, nilai: angka(x.nilai) }))
+        .sort((a, b) => (b.nilai ?? 0) - (a.nilai ?? 0)),
+    });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
 /** GET /api/ekonomi/tren?kode=&indikator=&kategori= — deret waktu */
 ekonomiRoutes.get("/tren", async (req, res) => {
   try {

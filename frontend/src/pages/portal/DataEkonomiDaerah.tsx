@@ -39,6 +39,15 @@ function fmtRingkas(n: number | null | undefined): string {
   return fmt(n, 0);
 }
 
+interface RincianWilayah {
+  kode_wilayah: string;
+  nama_wilayah: string;
+  provinsi: string | null;
+  utama: { indikator: string; nilai: number | null; satuan: string | null; periode: string; tahun_data: number | null }[];
+  total_pdrb: { nilai: number | null; periode: string; satuan: string | null } | null;
+  sektor: { kategori: string; nilai: number | null; satuan: string | null; periode: string }[];
+}
+
 interface BarisPerbandingan {
   kode_wilayah: string; nama_wilayah: string; nilai: number | null;
   satuan: string | null; periode: string; tahun_data: number | null;
@@ -54,6 +63,8 @@ export default function DataEkonomiDaerah() {
   const [memuat, setMemuat] = useState(true);
   const [galat, setGalat] = useState("");
   const [sorot, setSorot] = useState<string | null>(null);
+  const [detail, setDetail] = useState<RincianWilayah | null>(null);
+  const [memuatDetail, setMemuatDetail] = useState(false);
 
   /* ── daftar sektor (khusus PDRB) ── */
   useEffect(() => {
@@ -90,6 +101,23 @@ export default function DataEkonomiDaerah() {
       .finally(() => { if (!batal) setMemuat(false); });
     return () => { batal = true; };
   }, [indikator, provinsi, sektor]);
+
+  /* ── rincian wilayah terpilih (klik peta / baris tabel) ── */
+  useEffect(() => {
+    if (!sorot) { setDetail(null); return; }
+    const baris = perbandingan.find(
+      (r) => normalisasiNama(r.nama_wilayah) === normalisasiNama(sorot),
+    );
+    if (!baris) { setDetail(null); return; }
+    let batal = false;
+    setMemuatDetail(true);
+    fetch(`/api/ekonomi/rincian?kode=${baris.kode_wilayah}`)
+      .then((r) => r.json())
+      .then((d) => { if (!batal) setDetail(d); })
+      .catch(() => { if (!batal) setDetail(null); })
+      .finally(() => { if (!batal) setMemuatDetail(false); });
+    return () => { batal = true; };
+  }, [sorot, perbandingan]);
 
   /* ── nilai kunci (dari perbandingan) ── */
   const ringkas = useMemo(() => {
@@ -194,6 +222,102 @@ export default function DataEkonomiDaerah() {
           )}
         </div>
       </div>
+
+      {/* rincian wilayah terpilih (Cara A) */}
+      {sorot && (
+        <div className="mt-6 rounded-[22px] border border-slate-200 bg-white p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-extrabold uppercase tracking-widest text-blue-900">Rincian wilayah</p>
+              <h2 className="mt-1 text-xl font-extrabold tracking-tight text-blue-950">
+                {detail?.nama_wilayah ?? sorot}
+              </h2>
+              <p className="text-xs font-semibold text-slate-500">
+                {detail?.provinsi ?? provinsi}
+                {detail?.total_pdrb?.periode ? ` · data ${detail.total_pdrb.periode}` : ""}
+              </p>
+            </div>
+            <button onClick={() => setSorot(null)}
+              className="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">
+              Tutup
+            </button>
+          </div>
+
+          {memuatDetail && <p className="text-sm text-slate-500">Memuat rincian…</p>}
+
+          {detail && (
+            <>
+              {/* kartu indikator utama */}
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {detail.utama.map((u) => (
+                  <div key={u.indikator} className="rounded-2xl bg-slate-50 p-4">
+                    <p className="text-[10.5px] font-extrabold uppercase tracking-wide text-slate-500">
+                      {LABEL[u.indikator] ?? u.indikator}
+                    </p>
+                    <p className="mt-1.5 text-xl font-extrabold tracking-tight text-blue-950">
+                      {u.indikator === "penduduk" ? fmt(u.nilai, 0) : fmt(u.nilai)}
+                    </p>
+                    <p className="text-[11px] font-semibold text-slate-500">
+                      {u.satuan ?? ""}{u.tahun_data ? ` · ${u.tahun_data}` : ""}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              {/* tabel sektor PDRB */}
+              {detail.sektor.length > 0 && (
+                <div className="mt-5">
+                  <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="text-sm font-extrabold text-slate-600">
+                      PDRB menurut lapangan usaha
+                    </h3>
+                    {detail.total_pdrb && (
+                      <p className="text-xs font-semibold text-slate-500">
+                        Total PDRB: <span className="font-extrabold text-blue-950">
+                          {fmt(detail.total_pdrb.nilai)} {detail.total_pdrb.satuan ?? ""}
+                        </span> · {detail.total_pdrb.periode}
+                      </p>
+                    )}
+                  </div>
+                  <div className="max-h-[340px] overflow-auto">
+                    <table className="w-full border-collapse text-sm">
+                      <thead className="sticky top-0 bg-white">
+                        <tr>
+                          <th className="border-b-2 border-slate-200 px-3 py-2 text-left text-[11px] font-extrabold uppercase tracking-wide text-slate-500">Lapangan Usaha</th>
+                          <th className="border-b-2 border-slate-200 px-3 py-2 text-right text-[11px] font-extrabold uppercase tracking-wide text-slate-500">Nilai</th>
+                          <th className="border-b-2 border-slate-200 px-3 py-2 text-left text-[11px] font-extrabold uppercase tracking-wide text-slate-500">Porsi</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {detail.sektor.map((s) => {
+                          const maks = Math.max(...detail.sektor.map((x) => x.nilai ?? 0), 1);
+                          return (
+                            <tr key={s.kategori}>
+                              <td className="border-b border-slate-100 px-3 py-2 font-semibold text-slate-800">{s.kategori}</td>
+                              <td className="border-b border-slate-100 px-3 py-2 text-right font-semibold tabular-nums text-slate-900">
+                                {fmt(s.nilai)}
+                              </td>
+                              <td className="border-b border-slate-100 px-3 py-2">
+                                <div className="h-1.5 w-full min-w-[60px] rounded-full bg-blue-100">
+                                  <div className="h-1.5 rounded-full bg-blue-800"
+                                    style={{ width: `${((s.nilai ?? 0) / maks) * 100}%` }} />
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="mt-3 text-[11.5px] text-slate-500">
+                    Satuan: {detail.sektor[0]?.satuan ?? "Miliar Rupiah"} · {detail.sektor[0]?.periode ?? ""}
+                  </p>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       {/* tabel perbandingan */}
       <div className="mt-6 rounded-[22px] border border-slate-200 bg-white p-5">
