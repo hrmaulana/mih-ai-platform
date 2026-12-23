@@ -350,9 +350,15 @@ export default function DataEkonomiDaerah() {
               <tbody>
                 {perbandingan.map((r, i) => (
                   <tr key={r.kode_wilayah}
-                    className={sedangDisorot(r, sorot, hover) ? "bg-blue-50" : undefined}>
+                    className={
+                      sedangDisorot(r, sorot, hover)
+                        ? "bg-blue-100 shadow-[inset_4px_0_0_0_#1e3a8a]"
+                        : undefined
+                    }>
                     <td className="border-b border-slate-100 px-3 py-2 font-bold text-slate-400">{i + 1}</td>
-                    <td className="border-b border-slate-100 px-3 py-2 font-semibold text-slate-800">{r.nama_tampil ?? r.nama_wilayah}</td>
+                    <td className={`border-b border-slate-100 px-3 py-2 ${
+                      sedangDisorot(r, sorot, hover) ? "font-extrabold text-blue-950" : "font-semibold text-slate-800"
+                    }`}>{r.nama_tampil ?? r.nama_wilayah}</td>
                     <td className="border-b border-slate-100 px-3 py-2 text-right font-semibold tabular-nums text-slate-900">{fmt(r.nilai)}</td>
                     <td className="border-b border-slate-100 px-3 py-2">
                       <div className="h-1.5 w-full min-w-[60px] rounded-full bg-blue-100">
@@ -410,7 +416,7 @@ function PetaSebaran({
   onHover: (nama: string | null) => void;
 }) {
   const [prov, setProv] = useState<Provinsi[]>([]);
-  const [kab, setKab] = useState<{ nama: string; d: string }[]>([]);
+  const [kab, setKab] = useState<{ nama: string; d: string; luas: number }[]>([]);
   const [pesan, setPesan] = useState("Memuat peta…");
   const [hoverNama, setHoverNama] = useState<string | null>(null);
 
@@ -428,13 +434,21 @@ function PetaSebaran({
       .then((r) => r.json())
       .then((d) => {
         const fitur = (d.features ?? []) as { properties?: { nama?: string }; geometry?: unknown }[];
-        setKab(fitur.map((f) => ({
-          nama: String(f.properties?.nama ?? ""),
-          d: jalurGeometri(f.geometry as GeometriKab),
-        })));
+        setKab(fitur.map((f) => {
+          const g = f.geometry as GeometriKab;
+          return {
+            nama: String(f.properties?.nama ?? ""),
+            d: jalurGeometri(g),
+            luas: luasGeometri(g),
+          };
+        }));
       })
       .catch(() => setPesan("Peta tidak dapat dimuat"));
   }, []);
+
+  // urutkan: wilayah BESAR dulu, KECIL terakhir → wilayah kecil berada di atas
+  // sehingga tidak tertutup tetangganya (mis. Kota Salatiga di dalam Kab. Semarang)
+  const kabUrut = useMemo(() => [...kab].sort((a, b) => b.luas - a.luas), [kab]);
 
   const hasil = useMemo(() => {
     if (!prov.length || !kab.length) return null;
@@ -468,7 +482,7 @@ function PetaSebaran({
 
   return (
     <svg viewBox={`${vx} ${vy} ${vw} ${vh}`} className="block w-full">
-      {kab.map((k, i) => {
+      {kabUrut.map((k, i) => {
         const v = nilai[kunciPeta(k.nama)];
         const aktif = terpilih && kunciPeta(terpilih) === kunciPeta(k.nama);
         // warna: makin tinggi makin gelap (skala biru, token MIH)
@@ -481,8 +495,9 @@ function PetaSebaran({
         return (
           <path key={`${k.nama}-${i}`} d={k.d}
             fill={aktif ? "#1e3a8a" : isi}
-            stroke={aktif ? "#0f172a" : diHover ? "#1d4ed8" : "#fff"}
-            strokeWidth={aktif ? 1.6 : diHover ? 1.4 : 0.5}
+            stroke={aktif ? "#0f172a" : diHover ? "#1d4ed8" : "#ffffff"}
+            strokeWidth={aktif ? 2 : diHover ? 2 : 1}
+            vectorEffect="non-scaling-stroke"
             className="cursor-pointer transition-[fill,stroke]"
             onClick={() => onPilih(aktif ? null : k.nama)}
             onMouseEnter={() => { setHoverNama(k.nama); onHover(k.nama); }}
@@ -507,6 +522,23 @@ const DERAJAT = BINGKAI.lonMax - BINGKAI.lonMin;
 const TINGGI_PETA = Math.round((LEBAR_PETA * (Y_ATAS - Y_BAWAH)) / ((DERAJAT * Math.PI) / 180));
 function proyeksiX(lon: number) { return ((lon - BINGKAI.lonMin) / DERAJAT) * LEBAR_PETA; }
 function proyeksiY(lat: number) { return ((Y_ATAS - merc(lat)) / (Y_ATAS - Y_BAWAH)) * TINGGI_PETA; }
+
+/** luas perkiraan geometri (shoelace) — dipakai mengurutkan render */
+function luasGeometri(g: GeometriKab): number {
+  if (!g || !g.coordinates) return 0;
+  const poli = g.type === "Polygon"
+    ? [g.coordinates as number[][][]]
+    : (g.coordinates as number[][][][]);
+  let total = 0;
+  for (const p of poli) for (const ring of p) {
+    let s = 0;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      s += (ring[j][0] * ring[i][1]) - (ring[i][0] * ring[j][1]);
+    }
+    total += Math.abs(s / 2);
+  }
+  return total;
+}
 
 type GeometriKab = { type: string; coordinates: number[][][] | number[][][][] };
 function jalurGeometri(g: GeometriKab): string {
