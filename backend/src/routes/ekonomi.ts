@@ -86,6 +86,61 @@ ekonomiRoutes.get("/wilayah", async (req, res) => {
   }
 });
 
+/** GET /api/ekonomi/provinsi — agregat per provinsi (untuk peta Indonesia).
+ *  PDRB dijumlahkan (nilai absolut); IPM/kemiskinan dirata-ratakan (indeks/persen). */
+ekonomiRoutes.get("/provinsi", async (req, res) => {
+  try {
+    const indikator = String(req.query.indikator ?? "").trim();
+    if (!INDIKATOR_SAH.has(indikator)) {
+      return res.status(400).json({ error: "indikator tidak dikenal" });
+    }
+    const mintaKategori = String(req.query.kategori ?? "").trim();
+    const kategori = mintaKategori
+      ? mintaKategori
+      : (indikator.startsWith("pdrb_") ? "TOTAL PDRB" : "");
+    const agregat = indikator === "pdrb_berlaku" || indikator === "pdrb_konstan"
+      || indikator === "penduduk" ? "SUM" : "AVG";
+
+    // ambil nilai terbaru per wilayah lebih dulu, lalu agregasi per provinsi
+    const r = await pool.query<{
+      provinsi: string; nilai: string; jumlah_wilayah: string; satuan: string | null; periode: string;
+    }>(
+      `WITH terbaru AS (
+         SELECT DISTINCT ON (kode_wilayah)
+                kode_wilayah, provinsi, nilai, satuan, periode, tahun_data
+           FROM ekonomi_daerah
+          WHERE indikator = $1 AND kategori = $2 AND provinsi IS NOT NULL
+          ORDER BY kode_wilayah, tahun_data DESC NULLS LAST, periode DESC
+       )
+       SELECT provinsi,
+              ${agregat === "SUM" ? "SUM(nilai)" : "AVG(nilai)"}::text AS nilai,
+              count(*)::text AS jumlah_wilayah,
+              max(satuan) AS satuan,
+              max(periode) AS periode
+         FROM terbaru
+        GROUP BY provinsi
+        ORDER BY nilai DESC`,
+      [indikator, kategori],
+    );
+
+    res.json({
+      indikator,
+      kategori,
+      agregat,
+      jumlah: r.rows.length,
+      data: r.rows.map((x) => ({
+        provinsi: x.provinsi,
+        nilai: angka(x.nilai),
+        jumlah_wilayah: Number(x.jumlah_wilayah),
+        satuan: x.satuan,
+        periode: x.periode,
+      })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
 /** GET /api/ekonomi/kategori?indikator= — daftar kategori/sektor yang tersedia */
 ekonomiRoutes.get("/kategori", async (req, res) => {
   try {

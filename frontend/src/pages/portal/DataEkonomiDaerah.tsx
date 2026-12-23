@@ -8,7 +8,7 @@
  * Design system MIH: token warna (blue-900/slate), Inter, radius 22px.
  */
 import { useEffect, useMemo, useState } from "react";
-import { bacaPetaGeoJSON, type Provinsi } from "../../lib/geoindonesia";
+import { bacaPetaGeoJSON, pathProvinsi, type Provinsi } from "../../lib/geoindonesia";
 
 type Indikator = "pdrb_berlaku" | "ipm" | "kemiskinan_p0" | "penduduk";
 
@@ -59,7 +59,9 @@ export default function DataEkonomiDaerah() {
   const [sektor, setSektor] = useState("TOTAL PDRB");
   const [daftarSektor, setDaftarSektor] = useState<string[]>([]);
   const [provinsi, setProvinsi] = useState("Jawa Tengah");
+  const [level, setLevel] = useState<"indonesia" | "provinsi">("indonesia");
   const [daftarProvinsi, setDaftarProvinsi] = useState<string[]>([]);
+  const [agregatProvinsi, setAgregatProvinsi] = useState<{ provinsi: string; nilai: number | null }[]>([]);
   const [perbandingan, setPerbandingan] = useState<BarisPerbandingan[]>([]);
   const [memuat, setMemuat] = useState(true);
   const [galat, setGalat] = useState("");
@@ -67,6 +69,15 @@ export default function DataEkonomiDaerah() {
   const [hover, setHover] = useState<string | null>(null);    // wilayah di-hover di peta
   const [detail, setDetail] = useState<RincianWilayah | null>(null);
   const [memuatDetail, setMemuatDetail] = useState(false);
+
+  /* ── agregat per provinsi (peta Indonesia) ── */
+  useEffect(() => {
+    const kat = indikator.startsWith("pdrb_") && sektor ? `&kategori=${encodeURIComponent(sektor)}` : "";
+    fetch(`/api/ekonomi/provinsi?indikator=${indikator}${kat}`)
+      .then((r) => r.json())
+      .then((d) => setAgregatProvinsi(d.data ?? []))
+      .catch(() => setAgregatProvinsi([]));
+  }, [indikator, sektor]);
 
   /* ── daftar sektor (khusus PDRB) ── */
   useEffect(() => {
@@ -123,26 +134,39 @@ export default function DataEkonomiDaerah() {
 
   /* ── nilai kunci (dari perbandingan) ── */
   const ringkas = useMemo(() => {
-    const nilai = perbandingan.map((x) => x.nilai).filter((v): v is number => v !== null);
+    // level Indonesia → ringkasan antar provinsi; level provinsi → antar kabupaten
+    const sumber = level === "indonesia"
+      ? agregatProvinsi.map((x) => ({ nama_wilayah: x.provinsi, nama_tampil: x.provinsi, nilai: x.nilai }))
+      : perbandingan.map((x) => ({ nama_wilayah: x.nama_wilayah, nama_tampil: x.nama_tampil, nilai: x.nilai }));
+    const nilai = sumber.map((x) => x.nilai).filter((v): v is number => v !== null);
     if (!nilai.length) return null;
     return {
-      tertinggi: perbandingan[0],
-      terendah: perbandingan[perbandingan.length - 1],
+      tertinggi: sumber[0],
+      terendah: sumber[sumber.length - 1],
       rata: nilai.reduce((a, b) => a + b, 0) / nilai.length,
       jumlah: nilai.length,
     };
-  }, [perbandingan]);
+  }, [perbandingan, agregatProvinsi, level]);
 
   const nilaiMaks = perbandingan.length ? Math.max(...perbandingan.map((x) => x.nilai ?? 0)) : 1;
 
-  // peta: nama wilayah (ternormalisasi) → nilai, untuk pewarnaan
+  // peta: level Indonesia → agregat provinsi; level provinsi → nilai kabupaten
   const nilaiPeta = useMemo(() => {
     const m: Record<string, number> = {};
+    if (level === "indonesia") {
+      for (const r of agregatProvinsi) {
+        if (r.nilai === null || r.nilai === undefined) continue;
+        const alias = ALIAS_PROVINSI[r.provinsi.toLowerCase().trim()];
+        m[kunciPeta(r.provinsi)] = r.nilai;              // nama BPS
+        if (alias) m[kunciPeta(alias)] = r.nilai;        // nama GeoJSON
+      }
+      return m;
+    }
     for (const r of perbandingan) {
       if (r.nilai !== null) m[kunciPeta(r.nama_tampil ?? r.nama_wilayah)] = r.nilai;
     }
     return m;
-  }, [perbandingan]);
+  }, [level, agregatProvinsi, perbandingan]);
 
   return (
     <div className="mx-auto max-w-[1800px] px-4 py-8 pb-20 sm:px-6 lg:px-8">
@@ -196,10 +220,19 @@ export default function DataEkonomiDaerah() {
         <div className="space-y-5">
       {/* peta */}
       <div className="rounded-[22px] border border-slate-200 bg-white p-5">
-        <h2 className="mb-3 text-sm font-extrabold text-slate-600">
-          Sebaran {LABEL[indikator]}
-          {indikator.startsWith("pdrb_") && sektor ? ` — ${sektor}` : ""} — {provinsi}
-        </h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-extrabold text-slate-600">
+            Sebaran {LABEL[indikator]}
+            {indikator.startsWith("pdrb_") && sektor ? ` — ${sektor}` : ""}
+            {level === "indonesia" ? " — Indonesia (klik provinsi)" : ` — ${provinsi}`}
+          </h2>
+          {level === "provinsi" && (
+            <button onClick={() => { setLevel("indonesia"); setSorot(null); }}
+              className="rounded-full border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50">
+              ← Kembali ke Indonesia
+            </button>
+          )}
+        </div>
         <div className="overflow-hidden rounded-2xl bg-slate-50">
           <PetaSebaran
             provinsi={provinsi}
@@ -207,6 +240,12 @@ export default function DataEkonomiDaerah() {
             terpilih={sorot}
             onPilih={setSorot}
             onHover={setHover}
+            mode={level}
+            onKlikProvinsi={(nama) => {
+              setProvinsi(nama);
+              setLevel("provinsi");
+              setSorot(null);
+            }}
           />
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3 text-[11.5px] font-semibold text-slate-500">
@@ -331,7 +370,9 @@ export default function DataEkonomiDaerah() {
         {/* ── kolom kanan: tabel perbandingan ── */}
         <div className="rounded-[22px] border border-slate-200 bg-white p-5">
         <h2 className="mb-4 text-sm font-extrabold text-slate-600">
-          Perbandingan kabupaten/kota — {LABEL[indikator]}
+          {level === "indonesia"
+            ? `Ringkasan antar provinsi — ${LABEL[indikator]}`
+            : `Perbandingan kabupaten/kota — ${LABEL[indikator]}`}
           {indikator.startsWith("pdrb_") && sektor ? ` · ${sektor}` : ""}
         </h2>
         {galat && <p className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-600">{galat}</p>}
@@ -354,7 +395,13 @@ export default function DataEkonomiDaerah() {
                 </tr>
               </thead>
               <tbody>
-                {perbandingan.map((r, i) => (
+                {(level === "indonesia"
+                  ? agregatProvinsi.map((x) => ({
+                      kode_wilayah: x.provinsi, nama_wilayah: x.provinsi, nama_tampil: x.provinsi,
+                      nilai: x.nilai, satuan: null, periode: "", tahun_data: null,
+                    }))
+                  : perbandingan
+                ).map((r, i) => (
                   <tr key={r.kode_wilayah}
                     className={
                       sedangDisorot(r, sorot, hover)
@@ -436,13 +483,15 @@ function cariProvinsiPeta(daftar: Provinsi[], nama: string): Provinsi | undefine
 /** peta choropleth kabupaten — SVG, tanpa dependensi baru.
  *  Warna mengikuti nilai indikator; wilayah dapat diklik untuk disorot. */
 function PetaSebaran({
-  provinsi, nilai, terpilih, onPilih, onHover,
+  provinsi, nilai, terpilih, onPilih, onHover, mode, onKlikProvinsi,
 }: {
   provinsi: string;
   nilai: Record<string, number>;
   terpilih: string | null;
   onPilih: (nama: string | null) => void;
   onHover: (nama: string | null) => void;
+  mode: "indonesia" | "provinsi";
+  onKlikProvinsi: (nama: string) => void;
 }) {
   const [prov, setProv] = useState<Provinsi[]>([]);
   const [kab, setKab] = useState<{ nama: string; d: string; luas: number }[]>([]);
@@ -479,7 +528,13 @@ function PetaSebaran({
   // sehingga tidak tertutup tetangganya (mis. Kota Salatiga di dalam Kab. Semarang)
   const kabUrut = useMemo(() => [...kab].sort((a, b) => b.luas - a.luas), [kab]);
 
+  /* mode Indonesia: bingkai = seluruh Indonesia */
+  const bingkaiIndonesia = { x0: 94, y0: -11, x1: 141, y1: 6 };
+
   const hasil = useMemo(() => {
+    if (mode === "indonesia") {
+      return { kotak: bingkaiIndonesia, pad: 0 };
+    }
     if (!prov.length || !kab.length) return null;
     const p = cariProvinsiPeta(prov, provinsi);
     if (!p) return null;
@@ -493,7 +548,7 @@ function PetaSebaran({
     );
     const pad = Math.max(kotak.x1 - kotak.x0, kotak.y1 - kotak.y0) * 0.10;
     return { kotak, pad };
-  }, [prov, kab, provinsi]);
+  }, [prov, kab, provinsi, mode]);
 
   if (!hasil) {
     return <p className="p-10 text-center text-sm text-slate-500">{pesan}</p>;
@@ -508,6 +563,30 @@ function PetaSebaran({
   const nilaiAda = Object.values(nilai).filter((v) => Number.isFinite(v));
   const maks = nilaiAda.length ? Math.max(...nilaiAda) : 1;
   const min = nilaiAda.length ? Math.min(...nilaiAda) : 0;
+
+  /* mode Indonesia: gambar batas PROVINSI */
+  if (mode === "indonesia") {
+    return (
+      <svg viewBox={`${vx} ${vy} ${vw} ${vh}`} className="block w-full">
+        {prov.map((p, i) => {
+          const v = nilai[kunciPeta(p.nama)];
+          let isi = "#f1f5f9";
+          if (Number.isFinite(v)) {
+            const rasio = maks === min ? 0.5 : ((v as number) - min) / (maks - min);
+            isi = SKALA_BIRU[Math.min(SKALA_BIRU.length - 1, Math.floor(rasio * SKALA_BIRU.length))];
+          }
+          return (
+            <path key={`${p.nama}-${i}`} d={pathProvinsi(p)}
+              fill={isi} stroke="#fff" strokeWidth={1} vectorEffect="non-scaling-stroke"
+              className="cursor-pointer transition-[fill] hover:opacity-80"
+              onClick={() => onKlikProvinsi(p.nama)}>
+              <title>{p.nama}{Number.isFinite(v) ? ` — ${fmt(v as number)}` : " — belum ada data"}</title>
+            </path>
+          );
+        })}
+      </svg>
+    );
+  }
 
   return (
     <svg viewBox={`${vx} ${vy} ${vw} ${vh}`} className="block w-full">
