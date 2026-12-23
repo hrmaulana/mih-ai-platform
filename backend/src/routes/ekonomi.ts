@@ -21,6 +21,21 @@ const INDIKATOR_SAH = new Set([
   "pdrb_berlaku", "pdrb_konstan", "ipm", "kemiskinan_p0", "penduduk",
 ]);
 
+/** jenis wilayah dari kode BPS: 3374 → Kota, 3322 → Kabupaten */
+function jenisWilayah(kode: string): "Kota" | "Kabupaten" {
+  const s = String(kode);
+  if (s.length === 4) {
+    const duaTerakhir = Number(s.slice(2));
+    if (duaTerakhir >= 71 && duaTerakhir <= 79) return "Kota";
+  }
+  return "Kabupaten";
+}
+
+/** nama tampil: "Kota Semarang" / "Kab. Semarang" (BPS memakai nama polos) */
+function namaTampil(nama: string, kode: string): string {
+  return `${jenisWilayah(kode) === "Kota" ? "Kota" : "Kab."} ${nama}`;
+}
+
 function angka(v: unknown): number | null {
   if (v === null || v === undefined) return null;
   const n = Number(v);
@@ -161,9 +176,12 @@ ekonomiRoutes.get("/rincian", async (req, res) => {
       [kode],
     );
 
+    const namaWilayah = nama.rows[0]?.nama_wilayah ?? "";
     res.json({
       kode_wilayah: kode,
-      nama_wilayah: nama.rows[0]?.nama_wilayah ?? "",
+      nama_wilayah: namaWilayah,
+      nama_tampil: namaWilayah ? namaTampil(namaWilayah, kode) : "",
+      jenis: jenisWilayah(kode),
       provinsi: nama.rows[0]?.provinsi ?? null,
       utama: utama.rows.map((x) => ({ ...x, nilai: angka(x.nilai) })),
       total_pdrb: total.rows[0]
@@ -226,7 +244,12 @@ ekonomiRoutes.get("/perbandingan", async (req, res) => {
       [indikator, provinsi, kategori],
     );
     const data = r.rows
-      .map((x) => ({ ...x, nilai: angka(x.nilai) }))
+      .map((x) => ({
+        ...x,
+        nilai: angka(x.nilai),
+        jenis: jenisWilayah(x.kode_wilayah),
+        nama_tampil: namaTampil(x.nama_wilayah, x.kode_wilayah),
+      }))
       .sort((a, b) => (b.nilai ?? -Infinity) - (a.nilai ?? -Infinity));
     res.json({ provinsi, indikator, jumlah: data.length, data });
   } catch (e) {

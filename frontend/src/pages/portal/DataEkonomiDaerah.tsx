@@ -42,6 +42,7 @@ function fmtRingkas(n: number | null | undefined): string {
 interface RincianWilayah {
   kode_wilayah: string;
   nama_wilayah: string;
+  nama_tampil?: string;
   provinsi: string | null;
   utama: { indikator: string; nilai: number | null; satuan: string | null; periode: string; tahun_data: number | null }[];
   total_pdrb: { nilai: number | null; periode: string; satuan: string | null } | null;
@@ -49,8 +50,8 @@ interface RincianWilayah {
 }
 
 interface BarisPerbandingan {
-  kode_wilayah: string; nama_wilayah: string; nilai: number | null;
-  satuan: string | null; periode: string; tahun_data: number | null;
+  kode_wilayah: string; nama_wilayah: string; nama_tampil?: string; jenis?: string;
+  nilai: number | null; satuan: string | null; periode: string; tahun_data: number | null;
 }
 
 export default function DataEkonomiDaerah() {
@@ -62,7 +63,8 @@ export default function DataEkonomiDaerah() {
   const [perbandingan, setPerbandingan] = useState<BarisPerbandingan[]>([]);
   const [memuat, setMemuat] = useState(true);
   const [galat, setGalat] = useState("");
-  const [sorot, setSorot] = useState<string | null>(null);
+  const [sorot, setSorot] = useState<string | null>(null);   // wilayah terpilih (klik)
+  const [hover, setHover] = useState<string | null>(null);    // wilayah di-hover di peta
   const [detail, setDetail] = useState<RincianWilayah | null>(null);
   const [memuatDetail, setMemuatDetail] = useState(false);
 
@@ -180,10 +182,10 @@ export default function DataEkonomiDaerah() {
 
       {/* kartu kunci */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Kartu label={`${LABEL[indikator]} — tertinggi`} nilai={ringkas?.tertinggi?.nama_wilayah ?? "—"}
+        <Kartu label={`${LABEL[indikator]} — tertinggi`} nilai={ringkas?.tertinggi?.nama_tampil ?? ringkas?.tertinggi?.nama_wilayah ?? "—"}
           nilai2={ringkas?.tertinggi ? fmt(ringkas.tertinggi.nilai) : "—"} satuan={SATUAN[indikator]} />
         <Kartu label="Rata-rata" nilai={fmtRingkas(ringkas?.rata)} satuan={SATUAN[indikator]} />
-        <Kartu label={`${LABEL[indikator]} — terendah`} nilai={ringkas?.terendah?.nama_wilayah ?? "—"}
+        <Kartu label={`${LABEL[indikator]} — terendah`} nilai={ringkas?.terendah?.nama_tampil ?? ringkas?.terendah?.nama_wilayah ?? "—"}
           nilai2={ringkas?.terendah ? fmt(ringkas.terendah.nilai) : "—"} satuan={SATUAN[indikator]} />
         <Kartu label="Wilayah berdata" nilai={String(ringkas?.jumlah ?? 0)} satuan="kabupaten/kota" />
       </div>
@@ -200,6 +202,7 @@ export default function DataEkonomiDaerah() {
             nilai={nilaiPeta}
             terpilih={sorot}
             onPilih={setSorot}
+            onHover={setHover}
           />
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3 text-[11.5px] font-semibold text-slate-500">
@@ -230,7 +233,7 @@ export default function DataEkonomiDaerah() {
             <div>
               <p className="text-[11px] font-extrabold uppercase tracking-widest text-blue-900">Rincian wilayah</p>
               <h2 className="mt-1 text-xl font-extrabold tracking-tight text-blue-950">
-                {detail?.nama_wilayah ?? sorot}
+                {detail?.nama_tampil ?? detail?.nama_wilayah ?? sorot}
               </h2>
               <p className="text-xs font-semibold text-slate-500">
                 {detail?.provinsi ?? provinsi}
@@ -347,11 +350,9 @@ export default function DataEkonomiDaerah() {
               <tbody>
                 {perbandingan.map((r, i) => (
                   <tr key={r.kode_wilayah}
-                    onMouseEnter={() => setSorot(r.nama_wilayah)}
-                    onMouseLeave={() => setSorot(null)}
-                    className={sorot === r.nama_wilayah ? "bg-blue-50" : ""}>
+                    className={sedangDisorot(r.nama_wilayah, sorot, hover) ? "bg-blue-50" : undefined}>
                     <td className="border-b border-slate-100 px-3 py-2 font-bold text-slate-400">{i + 1}</td>
-                    <td className="border-b border-slate-100 px-3 py-2 font-semibold text-slate-800">{r.nama_wilayah}</td>
+                    <td className="border-b border-slate-100 px-3 py-2 font-semibold text-slate-800">{r.nama_tampil ?? r.nama_wilayah}</td>
                     <td className="border-b border-slate-100 px-3 py-2 text-right font-semibold tabular-nums text-slate-900">{fmt(r.nilai)}</td>
                     <td className="border-b border-slate-100 px-3 py-2">
                       <div className="h-1.5 w-full min-w-[60px] rounded-full bg-blue-100">
@@ -378,6 +379,13 @@ export default function DataEkonomiDaerah() {
   );
 }
 
+/** baris tabel disorot bila wilayahnya dipilih (klik) atau di-hover di peta */
+function sedangDisorot(namaBaris: string, terpilih: string | null, hover: string | null): boolean {
+  const a = normalisasiNama(namaBaris);
+  return (!!terpilih && normalisasiNama(terpilih) === a) ||
+         (!!hover && normalisasiNama(hover) === a);
+}
+
 /* ── komponen kecil ── */
 function Kartu({ label, nilai, nilai2, satuan }: { label: string; nilai: string; nilai2?: string; satuan: string }) {
   return (
@@ -393,16 +401,18 @@ function Kartu({ label, nilai, nilai2, satuan }: { label: string; nilai: string;
 /** peta choropleth kabupaten — SVG, tanpa dependensi baru.
  *  Warna mengikuti nilai indikator; wilayah dapat diklik untuk disorot. */
 function PetaSebaran({
-  provinsi, nilai, terpilih, onPilih,
+  provinsi, nilai, terpilih, onPilih, onHover,
 }: {
   provinsi: string;
   nilai: Record<string, number>;
   terpilih: string | null;
   onPilih: (nama: string | null) => void;
+  onHover: (nama: string | null) => void;
 }) {
   const [prov, setProv] = useState<Provinsi[]>([]);
   const [kab, setKab] = useState<{ nama: string; d: string }[]>([]);
   const [pesan, setPesan] = useState("Memuat peta…");
+  const [hoverNama, setHoverNama] = useState<string | null>(null);
 
   // batas provinsi (untuk menentukan cakupan & bingkai)
   useEffect(() => {
@@ -467,13 +477,16 @@ function PetaSebaran({
           const rasio = maks === min ? 0.5 : (v - min) / (maks - min);
           isi = SKALA_BIRU[Math.min(SKALA_BIRU.length - 1, Math.floor(rasio * SKALA_BIRU.length))];
         }
+        const diHover = hoverNama && normalisasiNama(hoverNama) === normalisasiNama(k.nama);
         return (
           <path key={`${k.nama}-${i}`} d={k.d}
             fill={aktif ? "#1e3a8a" : isi}
-            stroke={aktif ? "#0f172a" : "#fff"}
-            strokeWidth={aktif ? 1.6 : 0.5}
-            className="cursor-pointer transition-[fill] hover:opacity-80"
-            onClick={() => onPilih(aktif ? null : k.nama)}>
+            stroke={aktif ? "#0f172a" : diHover ? "#1d4ed8" : "#fff"}
+            strokeWidth={aktif ? 1.6 : diHover ? 1.4 : 0.5}
+            className="cursor-pointer transition-[fill,stroke]"
+            onClick={() => onPilih(aktif ? null : k.nama)}
+            onMouseEnter={() => { setHoverNama(k.nama); onHover(k.nama); }}
+            onMouseLeave={() => { setHoverNama(null); onHover(null); }}>
             <title>{k.nama}{Number.isFinite(v) ? ` — ${fmt(v)}` : " — belum ada data"}</title>
           </path>
         );
