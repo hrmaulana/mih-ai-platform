@@ -49,18 +49,9 @@ export default function DataEkonomiDaerah() {
   const [provinsi, setProvinsi] = useState("Jawa Tengah");
   const [daftarProvinsi, setDaftarProvinsi] = useState<string[]>([]);
   const [perbandingan, setPerbandingan] = useState<BarisPerbandingan[]>([]);
-  const [status, setStatus] = useState<{ nama: string; baris: number; wilayah: number; terakhir_diambil: string | null }[]>([]);
   const [memuat, setMemuat] = useState(true);
   const [galat, setGalat] = useState("");
   const [sorot, setSorot] = useState<string | null>(null);
-
-  /* ── status ketersediaan data ── */
-  useEffect(() => {
-    fetch("/api/ekonomi/status")
-      .then((r) => r.json())
-      .then((d) => setStatus(d.indikator ?? []))
-      .catch(() => setStatus([]));
-  }, []);
 
   /* ── wilayah + perbandingan ── */
   useEffect(() => {
@@ -137,46 +128,21 @@ export default function DataEkonomiDaerah() {
         <Kartu label="Wilayah berdata" nilai={String(ringkas?.jumlah ?? 0)} satuan="kabupaten/kota" />
       </div>
 
-      {/* peta + tabel */}
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1.55fr_1fr]">
-        {/* peta */}
-        <div className="rounded-[22px] border border-slate-200 bg-white p-5">
-          <h2 className="mb-3 text-sm font-extrabold text-slate-600">
-            Sebaran {LABEL[indikator]} — {provinsi}
-          </h2>
-          <div className="overflow-hidden rounded-2xl bg-slate-50">
-            <PetaSebaran provinsi={provinsi} />
-          </div>
-          <p className="mt-3 flex items-start gap-2 text-[11.5px] leading-relaxed text-slate-500">
-            <span>ℹ️</span>
-            <span>
-              Peta menampilkan batas wilayah. Warna per wilayah mengikuti nilai indikator pada tabel
-              (arahkan kursor ke wilayah untuk melihat nama).
-            </span>
-          </p>
+      {/* peta — lebar penuh, diperbesar */}
+      <div className="mt-6 rounded-[22px] border border-slate-200 bg-white p-5">
+        <h2 className="mb-3 text-sm font-extrabold text-slate-600">
+          Sebaran {LABEL[indikator]} — {provinsi}
+        </h2>
+        <div className="overflow-hidden rounded-2xl bg-slate-50">
+          <PetaSebaran provinsi={provinsi} />
         </div>
-
-        {/* tren + ringkas */}
-        <div className="space-y-6">
-          <div className="rounded-[22px] border border-slate-200 bg-white p-5">
-            <h2 className="mb-3 text-sm font-extrabold text-slate-600">Ketersediaan data</h2>
-            {status.length === 0 ? (
-              <p className="text-sm text-slate-500">Belum ada data tersimpan.</p>
-            ) : (
-              <ul className="space-y-2">
-                {status.map((s) => (
-                  <li key={s.nama} className="flex items-center justify-between text-sm">
-                    <span className="font-semibold text-slate-700">{LABEL[s.nama] ?? s.nama}</span>
-                    <span className="text-slate-500">{s.wilayah} wilayah · {fmt(s.baris, 0)} baris</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="mt-3 text-[11.5px] leading-relaxed text-slate-500">
-              Pengambilan berjalan otomatis setiap hari pukul 02.00 WIB sampai seluruh wilayah lengkap.
-            </p>
-          </div>
-        </div>
+        <p className="mt-3 flex items-start gap-2 text-[11.5px] leading-relaxed text-slate-500">
+          <span>ℹ️</span>
+          <span>
+            Peta menampilkan batas wilayah. Wilayah terpilih disorot; arahkan kursor ke wilayah
+            untuk melihat namanya.
+          </span>
+        </p>
       </div>
 
       {/* tabel perbandingan */}
