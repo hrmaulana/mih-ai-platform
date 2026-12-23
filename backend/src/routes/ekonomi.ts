@@ -71,6 +71,27 @@ ekonomiRoutes.get("/wilayah", async (req, res) => {
   }
 });
 
+/** GET /api/ekonomi/kategori?indikator= — daftar kategori/sektor yang tersedia */
+ekonomiRoutes.get("/kategori", async (req, res) => {
+  try {
+    const indikator = String(req.query.indikator ?? "").trim();
+    if (!INDIKATOR_SAH.has(indikator)) {
+      return res.status(400).json({ error: "indikator tidak dikenal" });
+    }
+    const r = await pool.query<{ kategori: string; jumlah: string }>(
+      `SELECT kategori, count(DISTINCT kode_wilayah)::text AS jumlah
+         FROM ekonomi_daerah
+        WHERE indikator = $1 AND kategori <> ''
+        GROUP BY kategori ORDER BY kategori`,
+      [indikator],
+    );
+    res.json({ indikator, jumlah: r.rows.length,
+      kategori: r.rows.map((x) => ({ nama: x.kategori, wilayah: Number(x.jumlah) })) });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
 /** GET /api/ekonomi/ringkasan?kode= — nilai terbaru semua indikator untuk satu wilayah */
 ekonomiRoutes.get("/ringkasan", async (req, res) => {
   try {
@@ -125,15 +146,21 @@ ekonomiRoutes.get("/perbandingan", async (req, res) => {
     if (!INDIKATOR_SAH.has(indikator)) {
       return res.status(400).json({ error: "indikator tidak dikenal" });
     }
+    // PDRB punya banyak kategori (17 sektor + TOTAL). Perbandingan antar wilayah
+    // memakai kategori yang diminta; bila tidak disebut, default TOTAL PDRB.
+    const mintaKategori = String(req.query.kategori ?? "").trim();
+    const kategori = mintaKategori
+      ? mintaKategori
+      : (indikator.startsWith("pdrb_") ? "TOTAL PDRB" : "");
     const r = await pool.query<{
       kode_wilayah: string; nama_wilayah: string; nilai: string; satuan: string | null; periode: string; tahun_data: number | null;
     }>(
       `SELECT DISTINCT ON (kode_wilayah)
               kode_wilayah, nama_wilayah, nilai::text, satuan, periode, tahun_data
          FROM ekonomi_daerah
-        WHERE indikator = $1 AND ($2 = '' OR provinsi = $2) AND kategori = ''
+        WHERE indikator = $1 AND ($2 = '' OR provinsi = $2) AND kategori = $3
         ORDER BY kode_wilayah, tahun_data DESC NULLS LAST, periode DESC`,
-      [indikator, provinsi],
+      [indikator, provinsi, kategori],
     );
     const data = r.rows
       .map((x) => ({ ...x, nilai: angka(x.nilai) }))

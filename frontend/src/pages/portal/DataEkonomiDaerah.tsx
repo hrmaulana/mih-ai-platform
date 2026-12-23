@@ -45,13 +45,28 @@ interface BarisPerbandingan {
 }
 
 export default function DataEkonomiDaerah() {
-  const [indikator, setIndikator] = useState<Indikator>("ipm");
+  const [indikator, setIndikator] = useState<Indikator>("pdrb_berlaku");
+  const [sektor, setSektor] = useState("TOTAL PDRB");
+  const [daftarSektor, setDaftarSektor] = useState<string[]>([]);
   const [provinsi, setProvinsi] = useState("Jawa Tengah");
   const [daftarProvinsi, setDaftarProvinsi] = useState<string[]>([]);
   const [perbandingan, setPerbandingan] = useState<BarisPerbandingan[]>([]);
   const [memuat, setMemuat] = useState(true);
   const [galat, setGalat] = useState("");
   const [sorot, setSorot] = useState<string | null>(null);
+
+  /* ── daftar sektor (khusus PDRB) ── */
+  useEffect(() => {
+    if (!indikator.startsWith("pdrb_")) { setDaftarSektor([]); setSektor(""); return; }
+    fetch(`/api/ekonomi/kategori?indikator=${indikator}`)
+      .then((r) => r.json())
+      .then((d) => {
+        const nama = (d.kategori ?? []).map((x: { nama: string }) => x.nama);
+        setDaftarSektor(nama);
+        setSektor((s) => (nama.includes(s) ? s : "TOTAL PDRB"));
+      })
+      .catch(() => setDaftarSektor([]));
+  }, [indikator]);
 
   /* ── wilayah + perbandingan ── */
   useEffect(() => {
@@ -67,13 +82,14 @@ export default function DataEkonomiDaerah() {
         setDaftarProvinsi([...set].sort());
       })
       .catch(() => {});
-    fetch(`/api/ekonomi/perbandingan?indikator=${indikator}&provinsi=${encodeURIComponent(provinsi)}`)
+    const kat = indikator.startsWith("pdrb_") && sektor ? `&kategori=${encodeURIComponent(sektor)}` : "";
+    fetch(`/api/ekonomi/perbandingan?indikator=${indikator}&provinsi=${encodeURIComponent(provinsi)}${kat}`)
       .then((r) => r.json())
       .then((d) => { if (!batal) setPerbandingan(d.data ?? []); })
       .catch((e) => { if (!batal) setGalat(String(e)); })
       .finally(() => { if (!batal) setMemuat(false); });
     return () => { batal = true; };
-  }, [indikator, provinsi]);
+  }, [indikator, provinsi, sektor]);
 
   /* ── nilai kunci (dari perbandingan) ── */
   const ringkas = useMemo(() => {
@@ -109,6 +125,14 @@ export default function DataEkonomiDaerah() {
             <option value="kemiskinan_p0">Indikator: Kemiskinan (P0)</option>
             <option value="penduduk">Indikator: Jumlah Penduduk</option>
           </select>
+          {indikator.startsWith("pdrb_") && daftarSektor.length > 0 && (
+            <select value={sektor} onChange={(e) => setSektor(e.target.value)}
+              className="rounded-full border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+              {daftarSektor.map((s) => (
+                <option key={s} value={s}>Sektor: {s}</option>
+              ))}
+            </select>
+          )}
           <select value={provinsi} onChange={(e) => setProvinsi(e.target.value)}
             className="rounded-full border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
             {(daftarProvinsi.length ? daftarProvinsi : ["Jawa Tengah"]).map((p) => (
@@ -131,7 +155,8 @@ export default function DataEkonomiDaerah() {
       {/* peta — lebar penuh, diperbesar */}
       <div className="mt-6 rounded-[22px] border border-slate-200 bg-white p-5">
         <h2 className="mb-3 text-sm font-extrabold text-slate-600">
-          Sebaran {LABEL[indikator]} — {provinsi}
+          Sebaran {LABEL[indikator]}
+          {indikator.startsWith("pdrb_") && sektor ? ` — ${sektor}` : ""} — {provinsi}
         </h2>
         <div className="overflow-hidden rounded-2xl bg-slate-50">
           <PetaSebaran provinsi={provinsi} />
@@ -149,6 +174,7 @@ export default function DataEkonomiDaerah() {
       <div className="mt-6 rounded-[22px] border border-slate-200 bg-white p-5">
         <h2 className="mb-4 text-sm font-extrabold text-slate-600">
           Perbandingan kabupaten/kota — {LABEL[indikator]}
+          {indikator.startsWith("pdrb_") && sektor ? ` · ${sektor}` : ""}
         </h2>
         {galat && <p className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-600">{galat}</p>}
         {memuat ? (
