@@ -411,6 +411,28 @@ function Kartu({ label, nilai, nilai2, satuan }: { label: string; nilai: string;
   );
 }
 
+/** alias nama provinsi: BPS memakai nama resmi, GeoJSON memakai nama ringkas */
+const ALIAS_PROVINSI: Record<string, string> = {
+  "dki jakarta": "jakarta raya",
+  "di yogyakarta": "yogyakarta",
+  "daerah khusus ibukota jakarta": "jakarta raya",
+  "daerah istimewa yogyakarta": "yogyakarta",
+  "kepulauan bangka belitung": "bangka belitung",
+  "kepulauan riau": "kepulauan riau",
+  "nusa tenggara barat": "nusa tenggara barat",
+  "nusa tenggara timur": "nusa tenggara timur",
+};
+
+/** cari provinsi di data peta, dengan alias bila nama berbeda */
+function cariProvinsiPeta(daftar: Provinsi[], nama: string): Provinsi | undefined {
+  const k = kunciPeta(nama);
+  const alias = ALIAS_PROVINSI[nama.toLowerCase().trim()];
+  return daftar.find((x) => {
+    const kx = kunciPeta(x.nama);
+    return kx === k || (alias && kx === kunciPeta(alias));
+  });
+}
+
 /** peta choropleth kabupaten — SVG, tanpa dependensi baru.
  *  Warna mengikuti nilai indikator; wilayah dapat diklik untuk disorot. */
 function PetaSebaran({
@@ -459,7 +481,7 @@ function PetaSebaran({
 
   const hasil = useMemo(() => {
     if (!prov.length || !kab.length) return null;
-    const p = prov.find((x) => x.nama.toLowerCase() === provinsi.toLowerCase());
+    const p = cariProvinsiPeta(prov, provinsi);
     if (!p) return null;
     const ring = p.cincin.flat();
     const kotak = ring.reduce(
@@ -570,6 +592,5 @@ function kunciPeta(s: string): string {
   return s.toLowerCase()
     .replace(/^kabupaten\s+/i, "")
     .replace(/^kab\.\s*/i, "")
-    .replace(/[^a-z0-9 ]/g, "")
-    .trim();
-}
+    .replace(/[^a-z0-9]/g, "");     // buang tanda baca DAN spasi
+}                                   // ('Gunung Kidul' = 'Gunungkidul')
