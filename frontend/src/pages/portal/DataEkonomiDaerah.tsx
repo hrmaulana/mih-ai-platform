@@ -7,8 +7,8 @@
  * Sifat: READ-ONLY. Hanya membaca endpoint /api/ekonomi/*.
  * Design system MIH: token warna (blue-900/slate), Inter, radius 22px.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
-import { BINGKAI, LEBAR, bacaPetaGeoJSON, pathProvinsi, type Provinsi } from "../../lib/geoindonesia";
+import { useEffect, useMemo, useState } from "react";
+import { bacaPetaGeoJSON, type Provinsi } from "../../lib/geoindonesia";
 
 type Indikator = "pdrb_berlaku" | "ipm" | "kemiskinan_p0" | "penduduk";
 
@@ -105,6 +105,15 @@ export default function DataEkonomiDaerah() {
 
   const nilaiMaks = perbandingan.length ? Math.max(...perbandingan.map((x) => x.nilai ?? 0)) : 1;
 
+  // peta: nama wilayah (ternormalisasi) → nilai, untuk pewarnaan
+  const nilaiPeta = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const r of perbandingan) {
+      if (r.nilai !== null) m[normalisasiNama(r.nama_wilayah)] = r.nilai;
+    }
+    return m;
+  }, [perbandingan]);
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 pb-20 sm:px-6 lg:px-8">
       {/* judul + filter */}
@@ -113,13 +122,12 @@ export default function DataEkonomiDaerah() {
           <p className="text-xs font-extrabold uppercase tracking-widest text-blue-900">Dashboard</p>
           <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-slate-900">Data Ekonomi Daerah</h1>
           <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-600">
-            Indikator ekonomi daerah bersumber dari Badan Pusat Statistik. BPS tetap menjadi sumber resmi;
-            data di sini adalah salinan yang diperbarui berkala.
+            Indikator ekonomi daerah bersumber dari Badan Pusat Statistik.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <select value={indikator} onChange={(e) => setIndikator(e.target.value as Indikator)}
-            className="rounded-full border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+            className="h-10 w-full rounded-full border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:w-56">
             <option value="pdrb_berlaku">Indikator: PDRB</option>
             <option value="ipm">Indikator: IPM</option>
             <option value="kemiskinan_p0">Indikator: Kemiskinan (P0)</option>
@@ -127,14 +135,14 @@ export default function DataEkonomiDaerah() {
           </select>
           {indikator.startsWith("pdrb_") && daftarSektor.length > 0 && (
             <select value={sektor} onChange={(e) => setSektor(e.target.value)}
-              className="rounded-full border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+              className="h-10 w-full rounded-full border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:w-72">
               {daftarSektor.map((s) => (
                 <option key={s} value={s}>Sektor: {s}</option>
               ))}
             </select>
           )}
           <select value={provinsi} onChange={(e) => setProvinsi(e.target.value)}
-            className="rounded-full border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+            className="h-10 w-full rounded-full border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:w-48">
             {(daftarProvinsi.length ? daftarProvinsi : ["Jawa Tengah"]).map((p) => (
               <option key={p} value={p}>{p}</option>
             ))}
@@ -159,15 +167,32 @@ export default function DataEkonomiDaerah() {
           {indikator.startsWith("pdrb_") && sektor ? ` — ${sektor}` : ""} — {provinsi}
         </h2>
         <div className="overflow-hidden rounded-2xl bg-slate-50">
-          <PetaSebaran provinsi={provinsi} />
+          <PetaSebaran
+            provinsi={provinsi}
+            nilai={nilaiPeta}
+            terpilih={sorot}
+            onPilih={setSorot}
+          />
         </div>
-        <p className="mt-3 flex items-start gap-2 text-[11.5px] leading-relaxed text-slate-500">
-          <span>ℹ️</span>
-          <span>
-            Peta menampilkan batas wilayah. Wilayah terpilih disorot; arahkan kursor ke wilayah
-            untuk melihat namanya.
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-[11.5px] font-semibold text-slate-500">
+          <span className="flex items-center gap-2">
+            Rendah
+            <span className="flex h-2.5 overflow-hidden rounded-full">
+              {["#dbeafe", "#bfdbfe", "#93c5fd", "#60a5fa", "#3b82f6", "#2563eb", "#1d4ed8", "#1e3a8a"].map((w) => (
+                <i key={w} className="h-2.5 w-4" style={{ background: w }} />
+              ))}
+            </span>
+            Tinggi
           </span>
-        </p>
+          <span className="text-slate-400">·</span>
+          <span>Klik wilayah untuk menyorot barisnya di tabel</span>
+          {sorot && (
+            <button onClick={() => setSorot(null)}
+              className="rounded-full border border-slate-300 px-3 py-0.5 text-slate-600 hover:bg-slate-50">
+              Hapus sorotan: {sorot} ✕
+            </button>
+          )}
+        </div>
       </div>
 
       {/* tabel perbandingan */}
@@ -241,36 +266,130 @@ function Kartu({ label, nilai, nilai2, satuan }: { label: string; nilai: string;
   );
 }
 
-/** peta batas provinsi — SVG, tanpa dependensi baru (memakai lib geoindonesia MIH) */
-function PetaSebaran({ provinsi }: { provinsi: string }) {
-  const ref = useRef<SVGSVGElement>(null);
-  const [daftar, setDaftar] = useState<Provinsi[]>([]);
+/** peta choropleth kabupaten — SVG, tanpa dependensi baru.
+ *  Warna mengikuti nilai indikator; wilayah dapat diklik untuk disorot. */
+function PetaSebaran({
+  provinsi, nilai, terpilih, onPilih,
+}: {
+  provinsi: string;
+  nilai: Record<string, number>;
+  terpilih: string | null;
+  onPilih: (nama: string | null) => void;
+}) {
+  const [prov, setProv] = useState<Provinsi[]>([]);
+  const [kab, setKab] = useState<{ nama: string; d: string }[]>([]);
+  const [pesan, setPesan] = useState("Memuat peta…");
 
+  // batas provinsi (untuk menentukan cakupan & bingkai)
   useEffect(() => {
     fetch("/geo/indonesia-provinsi.geojson")
       .then((r) => r.json())
-      .then((d) => setDaftar(bacaPetaGeoJSON(d)))
-      .catch(() => setDaftar([]));
+      .then((d) => setProv(bacaPetaGeoJSON(d)))
+      .catch(() => setProv([]));
   }, []);
 
-  const TINGGI = Math.round((LEBAR * (Math.log(Math.tan(Math.PI / 4 + (BINGKAI.latMax * Math.PI) / 180 / 2)) -
-    Math.log(Math.tan(Math.PI / 4 + (BINGKAI.latMin * Math.PI) / 180 / 2)))) /
-    (((BINGKAI.lonMax - BINGKAI.lonMin) * Math.PI) / 180));
+  // batas kabupaten (berkas sudah diringkas)
+  useEffect(() => {
+    fetch("/geo/kabupaten-id.geojson")
+      .then((r) => r.json())
+      .then((d) => {
+        const fitur = (d.features ?? []) as { properties?: { nama?: string }; geometry?: unknown }[];
+        setKab(fitur.map((f) => ({
+          nama: String(f.properties?.nama ?? ""),
+          d: jalurGeometri(f.geometry as GeometriKab),
+        })));
+      })
+      .catch(() => setPesan("Peta tidak dapat dimuat"));
+  }, []);
 
-  if (!daftar.length) return <p className="p-6 text-center text-sm text-slate-500">Memuat peta…</p>;
+  const hasil = useMemo(() => {
+    if (!prov.length || !kab.length) return null;
+    const p = prov.find((x) => x.nama.toLowerCase() === provinsi.toLowerCase());
+    if (!p) return null;
+    const ring = p.cincin.flat();
+    const kotak = ring.reduce(
+      (a, [lon, lat]) => ({
+        x0: Math.min(a.x0, lon), x1: Math.max(a.x1, lon),
+        y0: Math.min(a.y0, lat), y1: Math.max(a.y1, lat),
+      }),
+      { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 },
+    );
+    const pad = Math.max(kotak.x1 - kotak.x0, kotak.y1 - kotak.y0) * 0.10;
+    return { kotak, pad };
+  }, [prov, kab, provinsi]);
+
+  if (!hasil) {
+    return <p className="p-10 text-center text-sm text-slate-500">{pesan}</p>;
+  }
+
+  const { kotak, pad } = hasil;
+  const vx = proyeksiX(kotak.x0 - pad);
+  const vy = proyeksiY(kotak.y1 + pad);
+  const vw = proyeksiX(kotak.x1 + pad) - vx;
+  const vh = proyeksiY(kotak.y0 - pad) - vy;
+
+  const nilaiAda = Object.values(nilai).filter((v) => Number.isFinite(v));
+  const maks = nilaiAda.length ? Math.max(...nilaiAda) : 1;
+  const min = nilaiAda.length ? Math.min(...nilaiAda) : 0;
 
   return (
-    <svg ref={ref} viewBox={`0 0 ${LEBAR} ${TINGGI}`} className="block w-full">
-      {daftar.map((p, i) => {
-        const aktif = provinsi && p.nama.toLowerCase() === provinsi.toLowerCase();
+    <svg viewBox={`${vx} ${vy} ${vw} ${vh}`} className="block w-full">
+      {kab.map((k, i) => {
+        const v = nilai[normalisasiNama(k.nama)];
+        const aktif = terpilih && normalisasiNama(terpilih) === normalisasiNama(k.nama);
+        // warna: makin tinggi makin gelap (skala biru, token MIH)
+        let isi = "#f1f5f9";                       // tanpa data
+        if (Number.isFinite(v)) {
+          const rasio = maks === min ? 0.5 : (v - min) / (maks - min);
+          isi = SKALA_BIRU[Math.min(SKALA_BIRU.length - 1, Math.floor(rasio * SKALA_BIRU.length))];
+        }
         return (
-          <path key={`${p.nama}-${i}`} d={pathProvinsi(p)}
-            className={aktif ? "fill-blue-800" : "fill-blue-100"}
-            stroke="#fff" strokeWidth={0.7}>
-            <title>{p.nama}</title>
+          <path key={`${k.nama}-${i}`} d={k.d}
+            fill={aktif ? "#1e3a8a" : isi}
+            stroke={aktif ? "#0f172a" : "#fff"}
+            strokeWidth={aktif ? 1.6 : 0.5}
+            className="cursor-pointer transition-[fill] hover:opacity-80"
+            onClick={() => onPilih(aktif ? null : k.nama)}>
+            <title>{k.nama}{Number.isFinite(v) ? ` — ${fmt(v)}` : " — belum ada data"}</title>
           </path>
         );
       })}
     </svg>
   );
+}
+
+/* skala warna biru (token MIH: blue-100 → blue-900) */
+const SKALA_BIRU = ["#dbeafe", "#bfdbfe", "#93c5fd", "#60a5fa", "#3b82f6", "#2563eb", "#1d4ed8", "#1e3a8a"];
+
+/* proyeksi Web Mercator (sama dengan lib geoindonesia MIH) */
+const BINGKAI = { lonMin: 94, lonMax: 141, latMin: -11, latMax: 6 };
+const LEBAR_PETA = 960;
+function merc(lat: number) { return Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 180 / 2)); }
+const Y_ATAS = merc(BINGKAI.latMax), Y_BAWAH = merc(BINGKAI.latMin);
+const DERAJAT = BINGKAI.lonMax - BINGKAI.lonMin;
+const TINGGI_PETA = Math.round((LEBAR_PETA * (Y_ATAS - Y_BAWAH)) / ((DERAJAT * Math.PI) / 180));
+function proyeksiX(lon: number) { return ((lon - BINGKAI.lonMin) / DERAJAT) * LEBAR_PETA; }
+function proyeksiY(lat: number) { return ((Y_ATAS - merc(lat)) / (Y_ATAS - Y_BAWAH)) * TINGGI_PETA; }
+
+type GeometriKab = { type: string; coordinates: number[][][] | number[][][][] };
+function jalurGeometri(g: GeometriKab): string {
+  if (!g || !g.coordinates) return "";
+  const poli = g.type === "Polygon" ? [g.coordinates as number[][][]] : (g.coordinates as number[][][][]);
+  let d = "";
+  for (const p of poli) for (const ring of p) {
+    ring.forEach(([lon, lat], i) => {
+      const x = proyeksiX(lon), y = proyeksiY(lat);
+      d += (i ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
+    });
+    d += "Z";
+  }
+  return d;
+}
+
+/** samakan nama: buang awalan Kab./Kota & tanda baca, huruf kecil */
+function normalisasiNama(s: string): string {
+  return s.toLowerCase()
+    .replace(/^(kabupaten|kab\.?|kota)\s+/i, "")
+    .replace(/[^a-z0-9 ]/g, "")
+    .trim();
 }
