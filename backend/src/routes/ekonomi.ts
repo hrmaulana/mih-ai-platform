@@ -119,7 +119,7 @@ ekonomiRoutes.get("/provinsi", async (req, res) => {
               max(periode) AS periode
          FROM terbaru
         GROUP BY provinsi
-        ORDER BY nilai DESC`,
+        ORDER BY ${agregat === "SUM" ? "SUM(nilai)" : "AVG(nilai)"} DESC`,
       [indikator, kategori],
     );
 

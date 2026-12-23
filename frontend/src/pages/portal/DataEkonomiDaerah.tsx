@@ -74,7 +74,13 @@ export default function DataEkonomiDaerah() {
     const kat = indikator.startsWith("pdrb_") && sektor ? `&kategori=${encodeURIComponent(sektor)}` : "";
     fetch(`/api/ekonomi/provinsi?indikator=${indikator}${kat}`)
       .then((r) => r.json())
-      .then((d) => setAgregatProvinsi(d.data ?? []))
+      .then((d) => {
+        // urutkan menurun secara numerik (jangan andalkan urutan dari server)
+        const arr = (d.data ?? []) as { provinsi: string; nilai: number | null }[];
+        setAgregatProvinsi(
+          [...arr].sort((a, b) => (b.nilai ?? -Infinity) - (a.nilai ?? -Infinity)),
+        );
+      })
       .catch(() => setAgregatProvinsi([]));
   }, [indikator, sektor]);
 
@@ -206,7 +212,9 @@ export default function DataEkonomiDaerah() {
         <Kartu label="Rata-rata" nilai={fmtRingkas(ringkas?.rata)} satuan={SATUAN[indikator]} />
         <Kartu label={`${LABEL[indikator]} — terendah`} nilai={ringkas?.terendah?.nama_tampil ?? ringkas?.terendah?.nama_wilayah ?? "—"}
           nilai2={ringkas?.terendah ? fmt(ringkas.terendah.nilai) : "—"} satuan={SATUAN[indikator]} />
-        <Kartu label="Wilayah berdata" nilai={String(ringkas?.jumlah ?? 0)} satuan="kabupaten/kota" />
+        <Kartu label={level === "indonesia" ? "Provinsi berdata" : "Wilayah berdata"}
+          nilai={String(ringkas?.jumlah ?? 0)}
+          satuan={level === "indonesia" ? "provinsi" : "kabupaten/kota"} />
       </div>
 
       {/* tata letak 2 kolom: kiri = peta + rincian, kanan = tabel (scroll sendiri) */}
