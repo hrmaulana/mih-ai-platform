@@ -91,8 +91,14 @@ def kunci_berikut():
     return False
 
 def mcp(tool, **kw):
-    """Panggil tool MCP. Bila kena batas harian, otomatis pindah kunci."""
-    while True:
+    """Panggil tool MCP dengan penanganan batas harian + retry HTTP 429 dari BPS.
+
+    - "batas harian" (kuota akun)  → pindah ke kunci berikutnya
+    - "HTTP 429" (rate limit BPS)  → tunggu (backoff), lalu ulangi request yang sama
+    """
+    tunggu_429 = 8          # detik awal saat BPS membalas 429
+    for _percobaan in range(6):
+      while True:
         b = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
              "params": {"name": tool, "arguments": kw}}
         r = urllib.request.Request(MCP, data=json.dumps(b).encode(),
@@ -114,10 +120,16 @@ def mcp(tool, **kw):
         # deteksi batas harian → pindah kunci lalu ulangi
         if "batas harian" in t.lower() and kunci_berikut():
             continue
+        # deteksi rate limit BPS → tunggu, lalu coba ulang request yang sama
+        if "429" in t or "too many requests" in t.lower():
+            time.sleep(tunggu_429)
+            tunggu_429 = min(tunggu_429 * 2, 60)      # 8 → 16 → 32 → 60 detik
+            break                                      # keluar dari while, ulangi for
         try:
             return json.loads(t)
         except Exception:
             return t
+    return {"status": "Error", "message": "BPS 429 berulang (rate limit)"}
 
 def psql(sql):
     r = subprocess.run(["docker", "exec", "-i", DB, "psql", "-v", "ON_ERROR_STOP=1",
