@@ -69,7 +69,7 @@ export interface PortalMenuItem {
   name: string;
   path?: string;
   status: "public" | "private";
-  children?: { name: string; path: string }[];
+  children?: { name: string; path: string; status?: "public" | "private" }[];
 }
 
 export interface ExternalLink {
@@ -718,7 +718,6 @@ export const portalMenus: PortalMenuItem[] = [
     children: [
       { name: "Berita", path: "/berita" },
       { name: "Publikasi", path: "/publikasi" },
-      { name: "Data Ekonomi Daerah", path: "/dashboard/data-ekonomi-daerah" },
       // "Renstra PMP 2025–2029" disembunyikan dari menu atas permintaan
       // (rute /renstra-pmp tetap ada agar tautan lama tidak mati)
       { name: "Renstra Digital", path: "/renstra-digital" }
@@ -737,13 +736,17 @@ export const portalMenus: PortalMenuItem[] = [
     ],
   },
   {
+    // Menu induk PUBLIK (terlihat pengunjung); tiap submenu punya status
+    // sendiri — hanya yang "public" tampil sebelum login.
     name: "Dashboard",
-    // tetap privat: berisi dashboard internal (Kinerja, Agent AI, Kepegawaian).
-    // Data Ekonomi Daerah yang bersifat publik ditaruh di menu "Data".
-    status: "private",
+    status: "public",
     children: [
-      ...dashboards.map((d) => ({ name: d.title, path: "/dashboard/" + d.slug })),
-      { name: "🛰️ Pemantauan Media", path: "/dashboard/early-warning" },
+      ...dashboards.map((d) => ({
+        name: d.title,
+        path: "/dashboard/" + d.slug,
+        status: d.status,          // mengikuti status tiap dashboard
+      })),
+      { name: "🛰️ Pemantauan Media", path: "/dashboard/early-warning", status: "private" },
     ],
   },
 ];

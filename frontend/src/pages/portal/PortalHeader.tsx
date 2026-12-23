@@ -69,7 +69,7 @@ export default function PortalHeader() {
           </Link>
 
           <nav className="desktop-nav">
-            {visibleMenus.map((menu) => renderMenuItem(menu))}
+            {visibleMenus.map((menu) => renderMenuItem(menu, isLoggedIn))}
             {/* CMS: khusus admin, ditampilkan di home (terpisah dari menu internal) */}
             {user?.is_admin && (
               <Link to="/admin" className="nav-link">
@@ -119,7 +119,7 @@ export default function PortalHeader() {
           id="mobile-menu"
         >
           {visibleMenus.map((menu) =>
-            renderMobileItem(menu, closeMobile, openSubmenu, setOpenSubmenu),
+            renderMobileItem(menu, closeMobile, openSubmenu, setOpenSubmenu, isLoggedIn),
           )}
           {user?.is_admin && (
                       <Link to="/admin" className="nav-link" onClick={closeMobile}>
@@ -209,7 +209,11 @@ export default function PortalHeader() {
   );
 }
 
-function renderMenuItem(menu: PortalMenuItem) {
+function renderMenuItem(menu: PortalMenuItem, isLoggedIn: boolean) {
+  // submenu dengan status "private" hanya tampil setelah login
+  const anakTampil = (menu.children ?? []).filter(
+    (c) => (c.status ?? "public") === "public" || isLoggedIn,
+  );
   if (!menu.children) {
     return (
       <Link key={menu.name} to={menu.path!} className="nav-link">
@@ -217,7 +221,7 @@ function renderMenuItem(menu: PortalMenuItem) {
       </Link>
     );
   }
-  const hasActiveChild = menu.children.some((child) => window.location.pathname === child.path);
+  const hasActiveChild = anakTampil.some((child) => window.location.pathname === child.path);
   return (
     <div key={menu.name} className="dropdown">
       <button className={`nav-link${hasActiveChild ? " active" : ""}`} aria-haspopup="true" aria-expanded="false">{menu.name} </button>
@@ -232,7 +236,7 @@ function renderMenuItem(menu: PortalMenuItem) {
           </p>
         </div>
         <div className="dropdown-list">
-          {menu.children.map((child) => (
+          {anakTampil.map((child) => (
             <Link key={child.path} to={child.path} className={window.location.pathname === child.path ? "active" : undefined} aria-current={window.location.pathname === child.path ? "page" : undefined}>
               {child.name}
             </Link>
@@ -248,7 +252,11 @@ function renderMobileItem(
   close: () => void,
   openSubmenu: string | null,
   setOpenSubmenu: (name: string | null) => void,
+  isLoggedIn: boolean,
 ) {
+  const anakTampil = (menu.children ?? []).filter(
+    (c) => (c.status ?? "public") === "public" || isLoggedIn,
+  );
   if (!menu.children) {
     return (
       <Link key={menu.name} to={menu.path!} onClick={close}>
@@ -271,7 +279,7 @@ function renderMobileItem(
         className={`mobile-children${isOpen ? " open" : ""}`}
         data-mobile-children={menu.name}
       >
-        {menu.children.map((child) => (
+        {anakTampil.map((child) => (
           <Link key={child.path} to={child.path} onClick={close}>
             {child.name}
           </Link>
