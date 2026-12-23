@@ -49,7 +49,9 @@ def env_keys():
     """Muat SEMUA kunci MCP (mendukung beberapa akun → kuota harian berganda)."""
     kunci = []
     for nama in ("MCP_TRANSROUTER_API_KEY", "MCP_TRANSROUTER_API_KEY_2",
-                 "MCP_TRANSROUTER_API_KEY_3", "MCP_TRANSROUTER_API_KEY_4"):
+                 "MCP_TRANSROUTER_API_KEY_3", "MCP_TRANSROUTER_API_KEY_4",
+                 "MCP_TRANSROUTER_API_KEY_5", "MCP_TRANSROUTER_API_KEY_6",
+                 "MCP_TRANSROUTER_API_KEY_7", "MCP_TRANSROUTER_API_KEY_8"):
         v = os.environ.get(nama, "").strip()
         if v:
             kunci.append(v)
@@ -69,6 +71,13 @@ def env_keys():
 
 KEYS = env_keys()
 KEY_IDX = [0]          # indeks kunci aktif (list agar bisa diubah di fungsi)
+
+# mode paralel: proses ini hanya memakai SATU kunci (indeks dari MCP_HANYA_KUNCI)
+_hanya = os.environ.get("MCP_HANYA_KUNCI", "").strip()
+if _hanya.isdigit():
+    _i = int(_hanya)
+    if 0 <= _i < len(KEYS):
+        KEYS = [KEYS[_i]]
 
 def key_aktif():
     return KEYS[KEY_IDX[0]]
