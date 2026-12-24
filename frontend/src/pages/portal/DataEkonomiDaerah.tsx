@@ -152,7 +152,7 @@ export default function DataEkonomiDaerah() {
     if (level === "indonesia") {
       for (const r of agregatProvinsi) {
         if (r.nilai === null || r.nilai === undefined) continue;
-        const alias = ALIAS_PROVINSI[r.provinsi.toLowerCase().trim()];
+        const alias = ALIAS_PROVINSI_SEMUA[r.provinsi.toLowerCase().trim()];
         m[kunciPeta(r.provinsi)] = r.nilai;              // nama BPS
         if (alias) m[kunciPeta(alias)] = r.nilai;        // nama GeoJSON
       }
@@ -245,7 +245,9 @@ export default function DataEkonomiDaerah() {
             onHover={setHover}
             mode={level}
             onKlikProvinsi={(nama) => {
-              setProvinsi(nama);
+              // nama dari peta bisa berbeda dari nama BPS → samakan dulu
+              const keBps = ALIAS_BPS[nama.toLowerCase().trim()] ?? nama;
+              setProvinsi(keBps);
               setLevel("provinsi");
               setSorot(null);
             }}
@@ -462,6 +464,21 @@ function Kartu({ label, nilai, nilai2, satuan }: { label: string; nilai: string;
 }
 
 /** alias nama provinsi: BPS memakai nama resmi, GeoJSON memakai nama ringkas */
+/** nama peta (GeoJSON) → nama BPS. Dipakai saat provinsi DIKLIK di peta,
+ *  supaya kueri data memakai nama yang tersimpan di database. */
+const ALIAS_BPS: Record<string, string> = {
+  "jakarta raya": "DKI Jakarta",
+  "yogyakarta": "DI Yogyakarta",
+  "bangka belitung": "Kepulauan Bangka Belitung",
+  "bangkabelitung": "Kepulauan Bangka Belitung",
+};
+
+const ALIAS_PROVINSI_SEMUA: Record<string, string> = {
+  "dki jakarta": "Jakarta Raya",
+  "di yogyakarta": "Yogyakarta",
+  "kepulauan bangka belitung": "Bangka-Belitung",
+};
+
 const ALIAS_PROVINSI: Record<string, string> = {
   "dki jakarta": "jakarta raya",
   "di yogyakarta": "yogyakarta",
