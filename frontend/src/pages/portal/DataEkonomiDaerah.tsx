@@ -514,7 +514,11 @@ function PetaSebaran({
   onKlikProvinsi: (nama: string) => void;
 }) {
   const [prov, setProv] = useState<Provinsi[]>([]);
-  const [kab, setKab] = useState<{ nama: string; d: string; luas: number }[]>([]);
+  const [kab, setKab] = useState<{
+    nama: string; d: string; luas: number;
+    bbox: [number, number, number, number];   // [lonMin, latMin, lonMax, latMax]
+    pusat: [number, number];                  // titik tengah bbox
+  }[]>([]);
   const [pesan, setPesan] = useState("Memuat peta…");
   const [hoverNama, setHoverNama] = useState<string | null>(null);
 
@@ -534,10 +538,13 @@ function PetaSebaran({
         const fitur = (d.features ?? []) as { properties?: { nama?: string }; geometry?: unknown }[];
         setKab(fitur.map((f) => {
           const g = f.geometry as GeometriKab;
+          const bb = bboxGeometri(g);
           return {
             nama: String(f.properties?.nama ?? ""),
             d: jalurGeometri(g),
             luas: luasGeometri(g),
+            bbox: bb,
+            pusat: [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2] as [number, number],
           };
         }));
       })
@@ -558,17 +565,31 @@ function PetaSebaran({
     if (!prov.length || !kab.length) return null;
     const p = cariProvinsiPeta(prov, provinsi);
     if (!p) return null;
-    const ring = p.cincin.flat();
-    const kotak = ring.reduce(
+    // bbox = gabungan cincin provinsi + semua kabupaten/kota di dalamnya.
+    // Penting: ada kabupaten berupa pulau jauh dari daratan induk
+    // (mis. Kepulauan Seribu di utara Jakarta) yang jika tidak disertakan
+    // akan berada di luar tampilan peta.
+    let kotak = p.cincin.flat().reduce(
       (a, [lon, lat]) => ({
         x0: Math.min(a.x0, lon), x1: Math.max(a.x1, lon),
         y0: Math.min(a.y0, lat), y1: Math.max(a.y1, lat),
       }),
       { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 },
     );
+    // ikutkan kabupaten yang MEMANG ADA DATANYA di provinsi ini (paling tepat).
+    // Penting untuk wilayah berupa pulau jauh dari daratan induk
+    // (mis. Kepulauan Seribu): uji geometri (titik tengah / irisan bbox)
+    // tidak dapat mengenalinya karena bbox-nya di luar polygon provinsi.
+    for (const k of kab) {
+      if (!(kunciPeta(k.nama) in nilai)) continue;
+      kotak = {
+        x0: Math.min(kotak.x0, k.bbox[0]), x1: Math.max(kotak.x1, k.bbox[2]),
+        y0: Math.min(kotak.y0, k.bbox[1]), y1: Math.max(kotak.y1, k.bbox[3]),
+      };
+    }
     const pad = Math.max(kotak.x1 - kotak.x0, kotak.y1 - kotak.y0) * 0.10;
     return { kotak, pad };
-  }, [prov, kab, provinsi, mode]);
+  }, [prov, kab, provinsi, mode, nilai]);
 
   if (!hasil) {
     return <p className="p-10 text-center text-sm text-slate-500">{pesan}</p>;
@@ -587,7 +608,13 @@ function PetaSebaran({
   /* mode Indonesia: gambar batas PROVINSI */
   if (mode === "indonesia") {
     return (
-      <svg viewBox={`${vx} ${vy} ${vw} ${vh}`} className="block w-full">
+      <svg viewBox={`${vx} ${vy} ${vw} ${vh}`}
+        className="mx-auto block"
+        style={{
+          width: vw >= vh ? "100%" : "auto",
+          height: vw >= vh ? "auto" : "min(600px, 70vh)",
+          maxWidth: "100%",
+        }}>
         {prov.map((p, i) => {
           const v = nilai[kunciPeta(p.nama)];
           let isi = "#f1f5f9";
@@ -609,7 +636,13 @@ function PetaSebaran({
   }
 
   return (
-    <svg viewBox={`${vx} ${vy} ${vw} ${vh}`} className="block w-full">
+    <svg viewBox={`${vx} ${vy} ${vw} ${vh}`}
+      className="mx-auto block"
+      style={{
+        width: vw >= vh ? "100%" : "auto",
+        height: vw >= vh ? "auto" : "min(600px, 70vh)",
+        maxWidth: "100%",
+      }}>
       {kabUrut.map((k, i) => {
         const v = nilai[kunciPeta(k.nama)];
         const aktif = terpilih && kunciPeta(terpilih) === kunciPeta(k.nama);
@@ -652,6 +685,22 @@ function proyeksiX(lon: number) { return ((lon - BINGKAI.lonMin) / DERAJAT) * LE
 function proyeksiY(lat: number) { return ((Y_ATAS - merc(lat)) / (Y_ATAS - Y_BAWAH)) * TINGGI_PETA; }
 
 /** luas perkiraan geometri (shoelace) — dipakai mengurutkan render */
+/** bbox geometri → [lonMin, latMin, lonMax, latMax] */
+function bboxGeometri(g: GeometriKab): [number, number, number, number] {
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  if (!g || !g.coordinates) return [x0, y0, x1, y1];
+  const poli = g.type === "Polygon"
+    ? [g.coordinates as number[][][]]
+    : (g.coordinates as number[][][][]);
+  for (const p of poli) for (const ring of p) for (const [lon, lat] of ring) {
+    if (lon < x0) x0 = lon;
+    if (lon > x1) x1 = lon;
+    if (lat < y0) y0 = lat;
+    if (lat > y1) y1 = lat;
+  }
+  return [x0, y0, x1, y1];
+}
+
 function luasGeometri(g: GeometriKab): number {
   if (!g || !g.coordinates) return 0;
   const poli = g.type === "Polygon"
