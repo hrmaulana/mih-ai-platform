@@ -11,20 +11,32 @@ import { useEffect, useMemo, useState } from "react";
 import { bacaPetaGeoJSON, pathProvinsi, type Provinsi } from "../../lib/geoindonesia";
 
 type Indikator =
-  | "pdrb_triwulanan_adhb"
-  | "pdrb_triwulanan_adhk"
-  | "ipm_prov"
-  | "kemiskinan_p0_prov"
-  | "tpt_prov"
-  | "inflasi_yoy_prov";
+  | "pdrb_triwulanan_adhb" | "pdrb_triwulanan_adhk" | "pdrb_tahunan_prov"
+  | "kemiskinan_p0_prov" | "kemiskinan_p0_kab" | "gini_rasio_prov"
+  | "tpt_prov" | "tpt_kab"
+  | "ipm_prov" | "ipm_kab"
+  | "inflasi_yoy_prov" | "penduduk_prov" | "kepadatan_prov";
+
+/** indikator yang tidak punya rincian kabupaten/kota */
+const HANYA_PROVINSI = new Set([
+  "pdrb_tahunan_prov", "pdrb_tahunan_adhk_prov",
+  "gini_rasio_prov", "kepadatan_prov", "penduduk_prov",
+]);
 
 const LABEL: Record<string, string> = {
   pdrb_triwulanan_adhb: "PDRB (harga berlaku)",
   pdrb_triwulanan_adhk: "PDRB (harga konstan)",
-  ipm_prov: "Indeks Pembangunan Manusia",
+  pdrb_tahunan_prov: "PDRB Tahunan (harga berlaku)",
   kemiskinan_p0_prov: "Kemiskinan (P0)",
+  kemiskinan_p0_kab: "Kemiskinan (P0)",
+  gini_rasio_prov: "Gini Rasio",
   tpt_prov: "Tingkat Pengangguran Terbuka",
+  tpt_kab: "Tingkat Pengangguran Terbuka",
+  ipm_prov: "Indeks Pembangunan Manusia",
+  ipm_kab: "Indeks Pembangunan Manusia (seri 1996–2013)",
   inflasi_yoy_prov: "Inflasi (YoY)",
+  penduduk_prov: "Jumlah Penduduk",
+  kepadatan_prov: "Kepadatan Penduduk",
 };
 
 const SATUAN: Record<string, string> = {
@@ -75,7 +87,8 @@ export default function DataEkonomiDaerah() {
   const [petaProvinsi, setPetaProvinsi] = useState<Record<string, string>>({});
   // nilai NASIONAL (kode 9999) — dipakai badge & garis tren (BUKAN peta/ranking)
   const [benchmark, setBenchmark] = useState<{
-    nilai: number | null; satuan: string; periode: string; garis_tren: boolean;
+    nilai: number | null; satuan: string; periode: string;
+    garis_tren: boolean; label?: string;
   } | null>(null);
   // mode periode: triwulanan (default) atau tahunan
   const [mode, setMode] = useState<"triwulanan" | "tahunan">("triwulanan");
@@ -115,11 +128,11 @@ export default function DataEkonomiDaerah() {
   /* ── nilai nasional (benchmark) ── */
   useEffect(() => {
     const kat = indikator.startsWith("pdrb_") && sektor ? `&kategori=${encodeURIComponent(sektor)}` : "";
-    fetch(`/api/ekonomi-bps/benchmark?indikator=${indikator}${kat}`)
+    fetch(`/api/ekonomi-bps/benchmark?indikator=${indikator}&mode=${mode}${kat}`)
       .then((r) => r.json())
       .then((d) => setBenchmark(d.nasional ?? null))
       .catch(() => setBenchmark(null));
-  }, [indikator, sektor]);
+    }, [indikator, sektor, mode]);
 
   /* ── deret waktu (tren) — default INDONESIA, ikut wilayah yang diklik ── */
   const [tren, setTren] = useState<{ periode: string; nilai: number | null }[]>([]);
@@ -238,12 +251,29 @@ export default function DataEkonomiDaerah() {
         <div className="flex flex-wrap items-center gap-2">
           <select value={indikator} onChange={(e) => setIndikator(e.target.value as Indikator)}
             className="h-10 w-full rounded-full border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:w-56">
-            <option value="pdrb_triwulanan_adhb">Indikator: PDRB (harga berlaku)</option>
-            <option value="pdrb_triwulanan_adhk">Indikator: PDRB (harga konstan)</option>
-            <option value="ipm_prov">Indikator: IPM</option>
-            <option value="kemiskinan_p0_prov">Indikator: Kemiskinan (P0)</option>
-            <option value="tpt_prov">Indikator: Tingkat Pengangguran Terbuka</option>
-            <option value="inflasi_yoy_prov">Indikator: Inflasi (YoY)</option>
+            <optgroup label="PDRB — provinsi & kabupaten/kota">
+              <option value="pdrb_triwulanan_adhb">PDRB (harga berlaku) — Triwulanan</option>
+              <option value="pdrb_triwulanan_adhk">PDRB (harga konstan) — Triwulanan</option>
+              <option value="pdrb_tahunan_prov">PDRB (harga berlaku) — Tahunan</option>
+            </optgroup>
+            <optgroup label="Kemiskinan">
+              <option value="kemiskinan_p0_prov">Kemiskinan (P0) — provinsi</option>
+              <option value="kemiskinan_p0_kab">Kemiskinan (P0) — kabupaten/kota</option>
+              <option value="gini_rasio_prov">Gini Rasio — provinsi</option>
+            </optgroup>
+            <optgroup label="Ketenagakerjaan">
+              <option value="tpt_prov">TPT — provinsi</option>
+              <option value="tpt_kab">TPT — kabupaten/kota</option>
+            </optgroup>
+            <optgroup label="IPM">
+              <option value="ipm_prov">IPM — provinsi</option>
+              <option value="ipm_kab">IPM — kabupaten/kota (seri 1996–2013)</option>
+            </optgroup>
+            <optgroup label="Lainnya">
+              <option value="inflasi_yoy_prov">Inflasi (YoY) — provinsi</option>
+              <option value="penduduk_prov">Jumlah Penduduk — provinsi</option>
+              <option value="kepadatan_prov">Kepadatan Penduduk — provinsi</option>
+            </optgroup>
           </select>
           {indikator.startsWith("pdrb_") && daftarSektor.length > 0 && (
             <select value={sektor} onChange={(e) => setSektor(e.target.value)}
@@ -326,7 +356,9 @@ export default function DataEkonomiDaerah() {
               <span
                 title={`Nilai nasional (benchmark) — ${benchmark.periode}`}
                 className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-900">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-700">Nasional</span>
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-700">
+                  {benchmark.label ?? "Nasional"}
+                </span>
                 <span className="tabular-nums">
                   {fmt(benchmark.nilai)} {benchmark.satuan === "Persen" ? "%" : benchmark.satuan === "Indeks" ? "" : ""}
                 </span>
@@ -490,6 +522,21 @@ export default function DataEkonomiDaerah() {
         {galat && <p className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-600">{galat}</p>}
         {memuat ? (
           <p className="text-sm text-slate-500">Memuat data…</p>
+        ) : level === "provinsi" && HANYA_PROVINSI.has(indikator) ? (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+            <p className="text-sm font-bold text-amber-900">
+              Data tingkat kabupaten/kota tidak tersedia untuk indikator ini
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-amber-800">
+              {LABEL[indikator]} hanya tersedia pada tingkat provinsi (sumber BPS).
+              Pilih indikator lain — PDRB Triwulanan, Kemiskinan (P0), TPT, atau IPM —
+              untuk melihat rincian kabupaten/kota.
+            </p>
+            <button onClick={() => { setLevel("indonesia"); setSorot(null); }}
+              className="mt-3 rounded-full border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100">
+              ← Kembali ke peta Indonesia
+            </button>
+          </div>
         ) : (level === "indonesia" ? agregatProvinsi : perbandingan).length === 0 ? (
           <p className="text-sm text-slate-500">
             {level === "indonesia"

@@ -136,6 +136,27 @@ BULAN = {1: "Januari", 2: "Februari", 3: "Maret", 4: "April", 5: "Mei", 6: "Juni
          12: "Desember"}
 
 
+# nama provinsi BPS → nama pada berkas peta (provinsi-38.geojson)
+# supaya pencocokan peta tidak bergantung pada string mentah
+NAMA_PROV_PETA = {
+    "DI YOGYAKARTA": "Daerah Istimewa Yogyakarta",
+    "D.I. YOGYAKARTA": "Daerah Istimewa Yogyakarta",
+    "KEP. RIAU": "Kepulauan Riau",
+    "KEPULAUAN RIAU": "Kepulauan Riau",
+    "KEP. BANGKA BELITUNG": "Kepulauan Bangka Belitung",
+    "KEPULAUAN BANGKA BELITUNG": "Kepulauan Bangka Belitung",
+    "DKI JAKARTA": "DKI Jakarta",
+    "PAPUA BARAT DAYA": "Papua Barat Daya",
+}
+
+
+def samakan_nama_prov(nama: str, kode: str) -> str:
+    """samakan nama provinsi dengan berkas peta (kode 4 digit berakhiran 00)."""
+    if len(kode) == 4 and kode.endswith("00"):
+        return NAMA_PROV_PETA.get(nama.upper().strip(), nama)
+    return nama
+
+
 def bersih_nama(nama: str) -> str:
     """
     Bersihkan label wilayah BPS:
@@ -241,8 +262,12 @@ def urai(d: dict, var: int) -> list:
                     except ValueError:
                         tvn = 0
                     nw = normalisasi_wilayah(v["val"], v["label"])
-                    if not nw["code"].isdigit():
-                        continue          # kode tidak sah → buang
+    if not nw["nasional"]:
+        nw["name"] = samakan_nama_prov(nw["name"], nw["code"])
+                    # kode sah: 2 digit, 4 digit, atau 9999 (nasional)
+                    if not (nw["code"].isdigit() and
+                            (len(nw["code"]) in (2, 4) or nw["code"] == "9999")):
+                        continue          # kode tidak sah (mis. '100') → buang
                     # total nasional (9999) TETAP disimpan sebagai BENCHMARK;
                     # backend yang memisahkannya dari peta/ranking/KPI
                     hasil.append({

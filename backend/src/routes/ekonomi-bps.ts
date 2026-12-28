@@ -268,6 +268,30 @@ ekonomiBpsRoutes.get("/perbandingan", async (req, res) => {
 ekonomiBpsRoutes.get("/benchmark", async (req, res) => {
   const kode = String(req.query.indikator ?? "");
   const kategori = req.query.kategori ? Number(req.query.kategori) : null;
+  const mode = String(req.query.mode ?? "triwulanan");
+
+  // Mode TAHUNAN + PDRB → pakai baris 9999 dari var 286 ("PDB Indonesia")
+  if (mode === "tahunan" && kode.startsWith("pdrb")) {
+    const th = await pool.query(
+      `SELECT v.value AS nilai, v.year AS tahun_data, m.satuan, m.kategori
+         FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+        WHERE v.region_code = '9999' AND m.kode = 'pdrb_tahunan_prov'
+          AND v.sector_id = 530
+        ORDER BY v.year DESC LIMIT 1`,
+    );
+    if (th.rows.length) {
+      const x = th.rows[0];
+      return res.json({
+        indikator: kode, label: LABEL[kode] ?? kode,
+        nasional: {
+          nilai: angka(x.nilai), satuan: x.satuan, kategori: x.kategori,
+          tahun: x.tahun_data, periode: String(x.tahun_data),
+          garis_tren: false, label: "PDB Indonesia",
+        },
+      });
+    }
+  }
+
   const sektor = kategori ?? SEKTOR_DEFAULT[kode] ?? (kode.startsWith("pdrb") ? 2022 : 0);
   const r = await pool.query(
     `SELECT v.value AS nilai, v.year AS tahun_data, v.quarter_id AS triwulan,
@@ -278,21 +302,50 @@ ekonomiBpsRoutes.get("/benchmark", async (req, res) => {
       LIMIT 1`,
     [kode, sektor],
   );
-  if (!r.rows.length) return res.json({ indikator: kode, nasional: null });
-  const x = r.rows[0];
-  const satuan = x.satuan as string;
+  const satuanAwal = (r.rows[0]?.satuan as string) ?? "";
+
+  // PDRB triwulanan: BPS TIDAK menyediakan baris nasional (9999).
+  // → pakai TOTAL agregat 38 provinsi, diberi label "Total 38 Provinsi".
+  let labelNasional = "Nasional";
+  let baris = r.rows[0];
+
+  if (!baris && kode.startsWith("pdrb")) {
+    const agg = await pool.query(
+      `SELECT sum(v.value) AS nilai, max(v.year) AS tahun_data,
+              max(v.quarter_id) AS triwulan, max(m.satuan) AS satuan,
+              max(m.kategori) AS kategori, count(DISTINCT v.region_code) AS wilayah
+         FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+        WHERE m.kode = $1 AND v.sector_id = $2
+          AND v.year = (SELECT max(v2.year) FROM bps_values v2
+                          JOIN bps_metrics m2 ON m2.var_id = v2.var_id
+                         WHERE m2.kode = $1 AND v2.sector_id = $2)
+          AND (length(v.region_code) = 2 OR v.region_code LIKE '%00')
+          AND v.region_code <> '9999'`,
+      [kode, sektor],
+    );
+    if (agg.rows[0]?.nilai) {
+      baris = agg.rows[0];
+      labelNasional = `Total ${agg.rows[0].wilayah ?? 38} Provinsi`;
+    }
+  }
+
+  if (!baris) return res.json({ indikator: kode, nasional: null });
+
+  const satuan = (baris.satuan as string) ?? satuanAwal;
   const nominal = /rupiah|jiwa|orang|km/i.test(satuan);
   res.json({
     indikator: kode,
     label: LABEL[kode] ?? kode,
     nasional: {
-      nilai: angka(x.nilai),
+      nilai: angka(baris.nilai),
       satuan,
-      kategori: x.kategori,
-      tahun: x.tahun_data,
-      periode: [x.tahun_data, labelPeriode(x.triwulan as number)].filter(Boolean).join(" - "),
+      kategori: baris.kategori,
+      tahun: baris.tahun_data,
+      periode: [baris.tahun_data, labelPeriode(baris.triwulan as number)]
+        .filter(Boolean).join(" - "),
       // nominal besar (PDRB/penduduk) → badge saja, tanpa garis rujukan
       garis_tren: !nominal,
+      label: labelNasional,
     },
   });
 });
