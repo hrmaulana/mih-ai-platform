@@ -200,7 +200,8 @@ def urai_datacontent(d: dict, var: int) -> list:
 
 
 def jenis_level(kode: str) -> str:
-    return "prov" if len(kode) == 2 else "kab"
+    """provinsi: 2 digit (mis. '64') atau 4 digit berakhiran '00' (mis. '6400')."""
+    return "prov" if len(kode) == 2 or kode.endswith("00") else "kab"
 
 
 def upsert_master(cur, wilayah: list) -> int:

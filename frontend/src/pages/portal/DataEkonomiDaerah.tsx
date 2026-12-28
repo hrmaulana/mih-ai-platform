@@ -4,20 +4,27 @@
  * Menampilkan indikator ekonomi daerah dari BPS (tabel ekonomi_daerah di MIH):
  *   PDRB, PDRB per kapita, IPM, Kemiskinan (P0), Penduduk
  *
- * Sifat: READ-ONLY. Hanya membaca endpoint /api/ekonomi/*.
+ * Sifat: READ-ONLY. Hanya membaca endpoint /api/ekonomi-bps/*.
  * Design system MIH: token warna (blue-900/slate), Inter, radius 22px.
  */
 import { useEffect, useMemo, useState } from "react";
 import { bacaPetaGeoJSON, pathProvinsi, type Provinsi } from "../../lib/geoindonesia";
 
-type Indikator = "pdrb_berlaku" | "ipm" | "kemiskinan_p0" | "penduduk";
+type Indikator =
+  | "pdrb_triwulanan_adhb"
+  | "pdrb_triwulanan_adhk"
+  | "ipm_prov"
+  | "kemiskinan_p0_prov"
+  | "tpt_prov"
+  | "inflasi_yoy_prov";
 
 const LABEL: Record<string, string> = {
-  pdrb_berlaku: "PDRB (harga berlaku)",
-  pdrb_konstan: "PDRB (harga konstan)",
-  ipm: "Indeks Pembangunan Manusia",
-  kemiskinan_p0: "Kemiskinan (P0)",
-  penduduk: "Jumlah Penduduk",
+  pdrb_triwulanan_adhb: "PDRB (harga berlaku)",
+  pdrb_triwulanan_adhk: "PDRB (harga konstan)",
+  ipm_prov: "Indeks Pembangunan Manusia",
+  kemiskinan_p0_prov: "Kemiskinan (P0)",
+  tpt_prov: "Tingkat Pengangguran Terbuka",
+  inflasi_yoy_prov: "Inflasi (YoY)",
 };
 
 const SATUAN: Record<string, string> = {
@@ -55,12 +62,14 @@ interface BarisPerbandingan {
 }
 
 export default function DataEkonomiDaerah() {
-  const [indikator, setIndikator] = useState<Indikator>("pdrb_berlaku");
-  const [sektor, setSektor] = useState("TOTAL PDRB");
-  const [daftarSektor, setDaftarSektor] = useState<string[]>([]);
+  const [indikator, setIndikator] = useState<Indikator>("pdrb_triwulanan_adhb");
+  const [sektor, setSektor] = useState("2022");
+  const [daftarSektor, setDaftarSektor] = useState<{ sector_id: number; code: string; label: string }[]>([]);
   const [provinsi, setProvinsi] = useState("Jawa Tengah");
   const [level, setLevel] = useState<"indonesia" | "provinsi">("indonesia");
-  const [agregatProvinsi, setAgregatProvinsi] = useState<{ provinsi: string; nilai: number | null }[]>([]);
+  const [agregatProvinsi, setAgregatProvinsi] = useState<{ provinsi: string; kode: string; nilai: number | null }[]>([]);
+  // peta nama provinsi (menurut peta) → kode BPS, untuk kueri ke endpoint
+  const [petaProvinsi, setPetaProvinsi] = useState<Record<string, string>>({});
   const [perbandingan, setPerbandingan] = useState<BarisPerbandingan[]>([]);
   const [memuat, setMemuat] = useState(true);
   const [galat, setGalat] = useState("");
@@ -72,13 +81,18 @@ export default function DataEkonomiDaerah() {
   /* ── agregat per provinsi (peta Indonesia) ── */
   useEffect(() => {
     const kat = indikator.startsWith("pdrb_") && sektor ? `&kategori=${encodeURIComponent(sektor)}` : "";
-    fetch(`/api/ekonomi/provinsi?indikator=${indikator}${kat}`)
+    fetch(`/api/ekonomi-bps/provinsi?indikator=${indikator}${kat}`)
       .then((r) => r.json())
       .then((d) => {
         // urutkan menurun secara numerik (jangan andalkan urutan dari server)
-        const arr = (d.data ?? []) as { provinsi: string; nilai: number | null }[];
+        const arr = (d.data ?? []) as { kode_wilayah: string; nama_wilayah: string; nilai: number | null }[];
+        // simpan peta nama → kode agar klik peta dapat diterjemahkan ke kode BPS
+        const map: Record<string, string> = {};
+        for (const x of arr) map[kunciPeta(x.nama_wilayah)] = x.kode_wilayah;
+        setPetaProvinsi((lama) => ({ ...lama, ...map }));
         setAgregatProvinsi(
-          [...arr].sort((a, b) => (b.nilai ?? -Infinity) - (a.nilai ?? -Infinity)),
+          arr.map((x) => ({ provinsi: x.nama_wilayah, kode: x.kode_wilayah, nilai: x.nilai }))
+            .sort((a, b) => (b.nilai ?? -Infinity) - (a.nilai ?? -Infinity)),
         );
       })
       .catch(() => setAgregatProvinsi([]));
@@ -87,12 +101,14 @@ export default function DataEkonomiDaerah() {
   /* ── daftar sektor (khusus PDRB) ── */
   useEffect(() => {
     if (!indikator.startsWith("pdrb_")) { setDaftarSektor([]); setSektor(""); return; }
-    fetch(`/api/ekonomi/kategori?indikator=${indikator}`)
+    fetch(`/api/ekonomi-bps/kategori?indikator=${indikator}`)
       .then((r) => r.json())
       .then((d) => {
-        const nama = (d.kategori ?? []).map((x: { nama: string }) => x.nama);
-        setDaftarSektor(nama);
-        setSektor((s) => (nama.includes(s) ? s : "TOTAL PDRB"));
+        const daftar = (d.kategori ?? []) as { sector_id: number; code: string; label: string }[];
+        setDaftarSektor(daftar);
+        setSektor((s) => (daftar.some((x) => String(x.sector_id) === s)
+          ? s
+          : String(daftar.find((x) => x.code === "TOTAL")?.sector_id ?? daftar[0]?.sector_id ?? "")));
       })
       .catch(() => setDaftarSektor([]));
   }, [indikator]);
@@ -103,13 +119,14 @@ export default function DataEkonomiDaerah() {
     setMemuat(true);
     setGalat("");
     const kat = indikator.startsWith("pdrb_") && sektor ? `&kategori=${encodeURIComponent(sektor)}` : "";
-    fetch(`/api/ekonomi/perbandingan?indikator=${indikator}&provinsi=${encodeURIComponent(provinsi)}${kat}`)
+    const kodeProv = petaProvinsi[kunciPeta(provinsi)] ?? provinsi;
+    fetch(`/api/ekonomi-bps/perbandingan?indikator=${indikator}&provinsi=${encodeURIComponent(kodeProv)}${kat}`)
       .then((r) => r.json())
       .then((d) => { if (!batal) setPerbandingan(d.data ?? []); })
       .catch((e) => { if (!batal) setGalat(String(e)); })
       .finally(() => { if (!batal) setMemuat(false); });
     return () => { batal = true; };
-  }, [indikator, provinsi, sektor]);
+  }, [indikator, provinsi, sektor, petaProvinsi]);
 
   /* ── rincian wilayah terpilih (klik peta / baris tabel) ── */
   useEffect(() => {
@@ -120,7 +137,7 @@ export default function DataEkonomiDaerah() {
     if (!baris) { setDetail(null); return; }
     let batal = false;
     setMemuatDetail(true);
-    fetch(`/api/ekonomi/rincian?kode=${baris.kode_wilayah}`)
+    fetch(`/api/ekonomi-bps/rincian?kode=${baris.kode_wilayah}`)
       .then((r) => r.json())
       .then((d) => { if (!batal) setDetail(d); })
       .catch(() => { if (!batal) setDetail(null); })
@@ -132,7 +149,13 @@ export default function DataEkonomiDaerah() {
   const ringkas = useMemo(() => {
     // level Indonesia → ringkasan antar provinsi; level provinsi → antar kabupaten
     const sumber = level === "indonesia"
-      ? agregatProvinsi.map((x) => ({ nama_wilayah: x.provinsi, nama_tampil: x.provinsi, nilai: x.nilai }))
+      ? agregatProvinsi.map((x) => ({
+          nama_wilayah: x.provinsi,
+          nama_tampil: x.provinsi,
+          nilai: x.nilai,
+          kode_wilayah: x.kode,
+          tahun_data: null,
+        }))
       : perbandingan.map((x) => ({ nama_wilayah: x.nama_wilayah, nama_tampil: x.nama_tampil, nilai: x.nilai }));
     const nilai = sumber.map((x) => x.nilai).filter((v): v is number => v !== null);
     if (!nilai.length) return null;
@@ -178,16 +201,18 @@ export default function DataEkonomiDaerah() {
         <div className="flex flex-wrap items-center gap-2">
           <select value={indikator} onChange={(e) => setIndikator(e.target.value as Indikator)}
             className="h-10 w-full rounded-full border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:w-56">
-            <option value="pdrb_berlaku">Indikator: PDRB</option>
-            <option value="ipm">Indikator: IPM</option>
-            <option value="kemiskinan_p0">Indikator: Kemiskinan (P0)</option>
-            <option value="penduduk">Indikator: Jumlah Penduduk</option>
+            <option value="pdrb_triwulanan_adhb">Indikator: PDRB (harga berlaku)</option>
+            <option value="pdrb_triwulanan_adhk">Indikator: PDRB (harga konstan)</option>
+            <option value="ipm_prov">Indikator: IPM</option>
+            <option value="kemiskinan_p0_prov">Indikator: Kemiskinan (P0)</option>
+            <option value="tpt_prov">Indikator: Tingkat Pengangguran Terbuka</option>
+            <option value="inflasi_yoy_prov">Indikator: Inflasi (YoY)</option>
           </select>
           {indikator.startsWith("pdrb_") && daftarSektor.length > 0 && (
             <select value={sektor} onChange={(e) => setSektor(e.target.value)}
               className="h-10 w-full rounded-full border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:w-72">
               {daftarSektor.map((s) => (
-                <option key={s} value={s}>Sektor: {s}</option>
+                <option key={s.sector_id} value={String(s.sector_id)}>Sektor: {s.label}</option>
               ))}
             </select>
           )}
@@ -383,9 +408,11 @@ export default function DataEkonomiDaerah() {
         {galat && <p className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-600">{galat}</p>}
         {memuat ? (
           <p className="text-sm text-slate-500">Memuat data…</p>
-        ) : perbandingan.length === 0 ? (
+        ) : (level === "indonesia" ? agregatProvinsi : perbandingan).length === 0 ? (
           <p className="text-sm text-slate-500">
-            Belum ada data untuk {provinsi}. Pengambilan otomatis berjalan setiap hari.
+            {level === "indonesia"
+              ? "Belum ada data. Pengambilan otomatis berjalan setiap bulan."
+              : `Belum ada data untuk ${provinsi}. Pengambilan otomatis berjalan setiap bulan.`}
           </p>
         ) : (
           <div className="max-h-[420px] overflow-auto lg:max-h-[calc(100vh-330px)]">
@@ -393,8 +420,8 @@ export default function DataEkonomiDaerah() {
               <thead className="sticky top-0 bg-white">
                 <tr>
                   <th className="border-b-2 border-slate-200 px-3 py-2 text-left text-[11px] font-extrabold uppercase tracking-wide text-slate-500">#</th>
-                  <th className="border-b-2 border-slate-200 px-3 py-2 text-left text-[11px] font-extrabold uppercase tracking-wide text-slate-500">Kabupaten/Kota</th>
-                  <th className="border-b-2 border-slate-200 px-3 py-2 text-right text-[11px] font-extrabold uppercase tracking-wide text-slate-500">{SATUAN[indikator]}</th>
+                  <th className="border-b-2 border-slate-200 px-3 py-2 text-left text-[11px] font-extrabold uppercase tracking-wide text-slate-500">{level === "indonesia" ? "Provinsi" : "Kabupaten/Kota"}</th>
+                  <th className="border-b-2 border-slate-200 px-3 py-2 text-right text-[11px] font-extrabold uppercase tracking-wide text-slate-500">{LABEL[indikator]}</th>
                   <th className="border-b-2 border-slate-200 px-3 py-2 text-left text-[11px] font-extrabold uppercase tracking-wide text-slate-500">Perbandingan</th>
                   <th className="border-b-2 border-slate-200 px-3 py-2 text-left text-[11px] font-extrabold uppercase tracking-wide text-slate-500">Tahun</th>
                 </tr>
