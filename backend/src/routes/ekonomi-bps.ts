@@ -87,6 +87,19 @@ function angka(v: unknown): number | null {
  * Lain  → sector_id yang tersedia (mis. kemiskinan memakai 432/433/434 untuk
  *         P0/P1/P2, bukan 0)
  */
+/** indikator yang datanya TAHUNAN (quarter_id = 0), bukan triwulanan */
+const INDIKATOR_TAHUNAN = new Set([
+  "tpt_prov", "tpt_kab", "kemiskinan_p0_prov", "kemiskinan_p0_kab",
+  "ipm_prov", "ipm_kab", "gini_rasio_prov", "kepadatan_prov",
+  "penduduk_prov", "pdrb_tahunan_prov", "pdrb_tahunan_adhk_prov",
+]);
+
+/** var kabupaten untuk PDRB triwulanan (2776 ADHB / 2775 ADHK) */
+const VAR_KAB: Record<string, string> = {
+  pdrb_triwulanan_adhb: "pdrb_triwulanan_adhb_kab",
+  pdrb_triwulanan_adhk: "pdrb_triwulanan_adhk_kab",
+};
+
 /** sector_id default untuk indikator yang rinciannya bukan 0 */
 const SEKTOR_DEFAULT: Record<string, number> = {
   pdrb_tahunan_prov: 530,        // 286: 530 ADHB / 531 ADHK
@@ -173,6 +186,16 @@ ekonomiBpsRoutes.get("/status", async (_req, res) => {
 });
 
 /** GET /api/ekonomi-bps/kategori?indikator= — daftar sektor (khusus PDRB) */
+/** GET /api/ekonomi-bps/sektor-label?kategori=2022 — label sektor dari bps_sectors */
+ekonomiBpsRoutes.get("/sektor-label", async (req, res) => {
+  const id = Number(req.query.kategori ?? 0);
+  const r = await pool.query(
+    `SELECT sector_id, code, label FROM bps_sectors WHERE sector_id = $1 LIMIT 1`,
+    [id],
+  );
+  res.json({ sector_id: id, label: r.rows[0]?.label ?? null, kode: r.rows[0]?.code ?? null });
+});
+
 ekonomiBpsRoutes.get("/kategori", async (req, res) => {
   const kode = String(req.query.indikator ?? "");
   const r = await pool.query(
@@ -230,9 +253,14 @@ ekonomiBpsRoutes.get("/provinsi", async (req, res) => {
 
 /** GET /api/ekonomi-bps/perbandingan?indikator=&provinsi=&kategori= */
 ekonomiBpsRoutes.get("/perbandingan", async (req, res) => {
-  const kode = String(req.query.indikator ?? "");
+  const kodeDiminta = String(req.query.indikator ?? "");
   const provinsi = String(req.query.provinsi ?? "");
   const kategori = req.query.kategori ? Number(req.query.kategori) : null;
+
+  // BUG 2: untuk PDRB triwulanan, drill-down kab/kota memakai var KABUPATEN
+  //        (2776 ADHB / 2775 ADHK), bukan var provinsi (2268/2267)
+  const kode = VAR_KAB[kodeDiminta] ?? kodeDiminta;
+
   const p = await periodeTerbaru(kode, kategori);
   if (!p) return res.json({ indikator: kode, provinsi, jumlah: 0, data: [] });
 
@@ -245,12 +273,13 @@ ekonomiBpsRoutes.get("/perbandingan", async (req, res) => {
        JOIN bps_metrics m ON m.var_id = v.var_id
        JOIN bps_regions r ON r.code   = v.region_code
       WHERE m.kode = $1 AND v.sector_id = $2
-        AND v.year = $3 AND v.quarter_id = $4
+        AND v.year = $3
+        AND (CASE WHEN $6::boolean THEN v.quarter_id = 0 ELSE v.quarter_id = $4 END)
         AND length(r.code) = 4 AND r.code NOT LIKE '%00'
         AND r.province_code = $5
         AND ${BUKAN_AGREGAT}
       ORDER BY v.value DESC NULLS LAST`,
-    [kode, sektor, p.year, p.quarter_id, provinsi],
+    [kode, sektor, p.year, p.quarter_id, provinsi, INDIKATOR_TAHUNAN.has(kodeDiminta)],
   );
   res.json({
     indikator: kode, label: LABEL[kode] ?? kode, provinsi,
@@ -460,10 +489,15 @@ ekonomiBpsRoutes.get("/tren", async (req, res) => {
     : ind;
   const sektor2 = mode === "tahunan" && ind.startsWith("pdrb") ? 530 : sektor;
 
+  // BUG 3: mode triwulanan HANYA quarter 31..34 (35 = "Tahunan" → lonjakan palsu)
+  const filterQ = mode === "tahunan" || INDIKATOR_TAHUNAN.has(ind2)
+    ? "AND v.quarter_id = 0"
+    : "AND v.quarter_id IN (31,32,33,34)";
+
   let r = await pool.query(
     `SELECT v.year, v.quarter_id, v.value
        FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
-      WHERE v.region_code = $1 AND m.kode = $2 AND v.sector_id = $3
+      WHERE v.region_code = $1 AND m.kode = $2 AND v.sector_id = $3 ${filterQ}
       ORDER BY v.year, v.quarter_id`,
     [kode, ind2, sektor2],
   );

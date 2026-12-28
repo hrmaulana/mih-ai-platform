@@ -17,6 +17,13 @@ type Indikator =
   | "ipm_prov" | "ipm_kab"
   | "inflasi_yoy_prov" | "penduduk_prov" | "kepadatan_prov";
 
+/** BUG 1: indikator berdata TAHUNAN (quarter_id = 0) — toggle dipaksa Tahunan */
+const INDIKATOR_TAHUNAN = new Set([
+  "tpt_prov", "tpt_kab", "kemiskinan_p0_prov", "kemiskinan_p0_kab",
+  "ipm_prov", "ipm_kab", "gini_rasio_prov", "kepadatan_prov",
+  "penduduk_prov", "pdrb_tahunan_prov",
+]);
+
 /** indikator yang tidak punya rincian kabupaten/kota */
 const HANYA_PROVINSI = new Set([
   "pdrb_tahunan_prov", "pdrb_tahunan_adhk_prov",
@@ -92,6 +99,8 @@ export default function DataEkonomiDaerah() {
   } | null>(null);
   // mode periode: triwulanan (default) atau tahunan
   const [mode, setMode] = useState<"triwulanan" | "tahunan">("triwulanan");
+  // BUG 4: label sektor dari bps_sectors (mis. 2022 → "TOTAL PDRB")
+  const [labelSektor, setLabelSektor] = useState<string | null>(null);
   const [perbandingan, setPerbandingan] = useState<BarisPerbandingan[]>([]);
   const [memuat, setMemuat] = useState(true);
   const [galat, setGalat] = useState("");
@@ -124,6 +133,20 @@ export default function DataEkonomiDaerah() {
       })
       .catch(() => setAgregatProvinsi([]));
   }, [indikator, sektor]);
+
+  /* ── BUG 4: label sektor (2022 → "TOTAL PDRB") ── */
+  useEffect(() => {
+    if (!indikator.startsWith("pdrb_") || !sektor) { setLabelSektor(null); return; }
+    fetch(`/api/ekonomi-bps/sektor-label?kategori=${encodeURIComponent(sektor)}`)
+      .then((r) => r.json())
+      .then((d) => setLabelSektor(d.label ?? null))
+      .catch(() => setLabelSektor(null));
+  }, [indikator, sektor]);
+
+  /* ── BUG 1: indikator tahunan → otomatis mode Tahunan ── */
+  useEffect(() => {
+    if (INDIKATOR_TAHUNAN.has(indikator)) setMode("tahunan");
+  }, [indikator]);
 
   /* ── nilai nasional (benchmark) ── */
   useEffect(() => {
@@ -347,7 +370,9 @@ export default function DataEkonomiDaerah() {
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-extrabold text-slate-600">
             Sebaran {LABEL[indikator]}
-            {indikator.startsWith("pdrb_") && sektor ? ` — ${sektor}` : ""}
+            {indikator.startsWith("pdrb_") && sektor
+              ? ` — ${labelSektor ?? sektor}`
+              : ""}
             {level === "indonesia" ? " — Indonesia (klik provinsi)" : ` — ${provinsi}`}
           </h2>
           <div className="flex items-center gap-2">
@@ -682,7 +707,8 @@ function GrafikTren({
   if (ada.length < 2) {
     return <p className="text-sm text-slate-500">Data tren belum cukup untuk digambarkan.</p>;
   }
-  const L = 900, T = 220, PAD = { k: 52, ka: 16, a: 16, b: 34 };
+  // BUG 3: padding kiri cukup untuk angka panjang (mis. 1.234.567,89)
+  const L = 980, T = 240, PAD = { k: 96, ka: 20, a: 18, b: 38 };
   const nilai = ada.map((t) => t.nilai);
   const garisNasional = benchmark?.garis_tren && benchmark.nilai !== null ? benchmark.nilai : null;
   const min = Math.min(...nilai, ...(garisNasional !== null ? [garisNasional] : []));
@@ -696,7 +722,7 @@ function GrafikTren({
   return (
     <svg viewBox={`0 0 ${L} ${T}`} style={{ width: "100%", height: "auto" }} role="img">
       {/* garis bantu */}
-      {[0, 0.5, 1].map((f) => {
+      {[0, 0.25, 0.5, 0.75, 1].map((f) => {
         const v = min + f * rentang;
         return (
           <g key={f}>
