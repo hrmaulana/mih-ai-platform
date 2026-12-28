@@ -268,7 +268,10 @@ ekonomiBpsRoutes.get("/perbandingan", async (req, res) => {
   const r = await pool.query(
     `SELECT v.region_code AS kode_wilayah, r.name AS nama_wilayah,
             v.value AS nilai, m.satuan, v.year AS tahun_data,
-            v.quarter_id AS triwulan, r.province_code
+            v.quarter_id AS triwulan, r.province_code,
+            (CASE WHEN length(v.region_code) = 4
+                   AND substring(v.region_code from 3) ~ '^7[1-9]$'
+                  THEN 'Kota ' || r.name ELSE r.name END) AS nama_tampil
        FROM bps_values v
        JOIN bps_metrics m ON m.var_id = v.var_id
        JOIN bps_regions r ON r.code   = v.region_code
