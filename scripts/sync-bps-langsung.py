@@ -171,6 +171,9 @@ def bersih_nama(nama: str) -> str:
     # Title Case: 'DKI JAKARTA' → 'DKI Jakarta', 'JAWA TENGAH' → 'Jawa Tengah'
     if t.isupper():
         t = t.title()
+    # perbaiki singkatan yang rusak oleh title(): 'Dki' → 'DKI', 'Di ' → 'DI '
+    t = re.sub(r"\bDki\b", "DKI", t)
+    t = re.sub(r"\bDi\b", "DI", t)
     return t.strip()
 
 
@@ -262,8 +265,8 @@ def urai(d: dict, var: int) -> list:
                     except ValueError:
                         tvn = 0
                     nw = normalisasi_wilayah(v["val"], v["label"])
-    if not nw["nasional"]:
-        nw["name"] = samakan_nama_prov(nw["name"], nw["code"])
+                    if not nw["nasional"]:
+                        nw["name"] = samakan_nama_prov(nw["name"], nw["code"])
                     # kode sah: 2 digit, 4 digit, atau 9999 (nasional)
                     if not (nw["code"].isdigit() and
                             (len(nw["code"]) in (2, 4) or nw["code"] == "9999")):
@@ -335,10 +338,27 @@ def jenis_level(kode: str) -> str:
 
 
 # ── basis data ────────────────────────────────────────────────────────────
+def _deteksi_host_db() -> str:
+    """Cari IP container DB otomatis (IP berubah setelah container dibuat ulang)."""
+    import subprocess
+    for nama in ("mih-db-1", "mih-dev-db"):
+        try:
+            out = subprocess.run(
+                ["docker", "inspect", nama, "--format",
+                 "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}"],
+                capture_output=True, text=True, timeout=10)
+            ip = (out.stdout or "").strip()
+            if ip:
+                return ip
+        except Exception:
+            continue
+    return "127.0.0.1"
+
+
 def sambung():
     import psycopg2
     return psycopg2.connect(
-        host=os.environ.get("MIH_DB_HOST", "172.19.0.6"),
+        host=os.environ.get("MIH_DB_HOST") or _deteksi_host_db(),
         port=int(os.environ.get("MIH_DB_PORT", "5432")),
         dbname=os.environ.get("MIH_DB_NAME", "mih"),
         user=os.environ.get("MIH_DB_USER", "mih"),

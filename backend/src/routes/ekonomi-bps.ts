@@ -17,6 +17,30 @@ import { pool } from "../db";
 export const ekonomiBpsRoutes = Router();
 
 /** satuan per kategori (untuk tampilan) */
+/**
+ * Arah indikator: true = makin TINGGI makin BAIK (mis. PDRB, IPM).
+ * false = makin TINGGI makin BERAT tekanannya (mis. kemiskinan, gini, TPT,
+ * inflasi) — peringkat #1 berarti angka TERTINGGI, bukan "terbaik".
+ */
+const HIGHER_IS_BETTER: Record<string, boolean> = {
+  pdrb_triwulanan_adhb: true,
+  pdrb_triwulanan_adhk: true,
+  pdrb_triwulanan_adhb_kab: true,
+  pdrb_triwulanan_adhk_kab: true,
+  pdrb_tahunan_prov: true,
+  ipm_prov: true,
+  ipm_kab: true,
+  penduduk_prov: true,
+  kepadatan_prov: true,
+  kemiskinan_p0_prov: false,
+  kemiskinan_p0_kab: false,
+  gini_rasio_prov: false,
+  tpt_prov: false,
+  tpt_kab: false,
+  inflasi_yoy_prov: false,
+  inflasi_yoy_kab: false,
+};
+
 const SATUAN: Record<string, string> = {
   pdrb: "Miliar Rupiah",
   inflasi: "Persen",

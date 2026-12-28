@@ -555,26 +555,21 @@ export default function DataEkonomiDaerah() {
             : ""}
         </h2>
         {galat && <p className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-600">{galat}</p>}
-        {level === "provinsi" && !memuat && perbandingan.length === 0 && (
-          <p className="mb-3 rounded-xl bg-blue-50 p-3 text-[12.5px] leading-relaxed text-blue-900">
-            Data tingkat kabupaten/kota tidak tersedia untuk indikator ini.
-            Menampilkan profil lengkap {rapikanNama(provinsi)} di bawah.
-          </p>
-        )}
         {memuat ? (
           <p className="text-sm text-slate-500">Memuat data…</p>
-        ) : level === "provinsi" && HANYA_PROVINSI.has(indikator) ? (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-            <p className="text-sm font-bold text-amber-900">
-              Data tingkat kabupaten/kota tidak tersedia untuk indikator ini
+        ) : level === "provinsi" && (HANYA_PROVINSI.has(indikator) || perbandingan.length === 0) ? (
+          <div className="rounded-[18px] border border-blue-200 bg-blue-50 p-4">
+            <p className="text-[13px] font-bold text-blue-950">
+              Data kabupaten/kota tidak tersedia untuk {LABEL[indikator]}
             </p>
-            <p className="mt-1 text-xs leading-relaxed text-amber-800">
-              {LABEL[indikator]} hanya tersedia pada tingkat provinsi (sumber BPS).
-              Pilih indikator lain — PDRB Triwulanan, Kemiskinan (P0), TPT, atau IPM —
-              untuk melihat rincian kabupaten/kota.
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-blue-900">
+              Indikator ini hanya tersedia pada tingkat provinsi (sumber BPS).
+              Profil lengkap <strong className="font-semibold">{rapikanNama(provinsi)}</strong> —
+              termasuk PDRB, kemiskinan, TPT, gini, IPM, inflasi, penduduk, dan kepadatan
+              beserta peringkat nasional — ditampilkan di panel bawah.
             </p>
             <button onClick={() => { setLevel("indonesia"); setSorot(null); }}
-              className="mt-3 rounded-full border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100">
+              className="mt-3 rounded-full border border-blue-300 bg-white px-3.5 py-1.5 text-xs font-bold text-blue-900 transition hover:bg-blue-100">
               ← Kembali ke peta Indonesia
             </button>
           </div>
@@ -687,6 +682,49 @@ export default function DataEkonomiDaerah() {
 }
 
 /** baris tabel disorot bila wilayahnya dipilih (klik) atau di-hover di peta */
+/** Render markdown ringan (heading, bold, bullet) untuk panel AI. */
+function renderMarkdown(teks: string) {
+  const baris = teks.split(/\r?\n/);
+  const keluar: React.ReactNode[] = [];
+  let daftar: string[] = [];
+  const tutupDaftar = (kunci: string) => {
+    if (!daftar.length) return;
+    keluar.push(
+      <ul key={kunci} className="my-1.5 list-disc space-y-1 pl-5 text-slate-700">
+        {daftar.map((t, i) => (
+          <li key={i} dangerouslySetInnerHTML={{ __html: tebal(t) }} />
+        ))}
+      </ul>,
+    );
+    daftar = [];
+  };
+  const tebal = (t: string) =>
+    t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/\*\*(.+?)\*\*/g, "<strong class=\"font-semibold text-slate-900\">$1</strong>")
+      .replace(/`(.+?)`/g, '<code class="rounded bg-slate-100 px-1 py-0.5 text-[12px]">$1</code>');
+  baris.forEach((b, i) => {
+    const t = b.trim();
+    const kunci = `md-${i}`;
+    if (!t) { tutupDaftar(kunci); return; }
+    const judul = t.match(/^(#{1,6})\s+(.*)$/);
+    if (judul) {
+      tutupDaftar(kunci);
+      const tingkat = judul[1].length;
+      const kelas = tingkat <= 2
+        ? "mt-3 mb-1 text-[13px] font-semibold text-slate-900"
+        : "mt-2.5 mb-1 text-[12px] font-semibold text-slate-800";
+      keluar.push(<p key={kunci} className={kelas} dangerouslySetInnerHTML={{ __html: tebal(judul[2]) }} />);
+      return;
+    }
+    const butir = t.match(/^[-*+]\s+(.*)$/);
+    if (butir) { daftar.push(butir[1]); return; }
+    tutupDaftar(kunci);
+    keluar.push(<p key={kunci} className="my-1.5 text-slate-700" dangerouslySetInnerHTML={{ __html: tebal(t) }} />);
+  });
+  tutupDaftar("md-akhir");
+  return keluar;
+}
+
 function sedangDisorot(baris: BarisPerbandingan, terpilih: string | null, hover: string | null): boolean {
   const a = kunciPeta(baris.nama_tampil ?? baris.nama_wilayah);
   return (!!terpilih && kunciPeta(terpilih) === a) ||
@@ -968,9 +1006,18 @@ function PetaSebaran({
             }
             isi = SKALA_BIRU[Math.max(0, tingkat)];
           }
+          // POLISH 2: provinsi terpilih diberi biru aktif + garis tegas;
+          // provinsi lain diredupkan agar fokus jelas (mode fallback).
+          const iniTerpilih = !!terpilih && kunciPeta(terpilih) === kunciPeta(p.nama);
+          const adaFokus = !!terpilih;
+          if (iniTerpilih) isi = "#2563eb";
+          else if (adaFokus) isi = Number.isFinite(v) ? "#e2e8f0" : "#f1f5f9";
           return (
             <path key={`${p.nama}-${i}`} d={pathProvinsi(p)}
-              fill={isi} stroke="#fff" strokeWidth={1} vectorEffect="non-scaling-stroke"
+              fill={isi}
+              stroke={iniTerpilih ? "#1e3a8a" : "#fff"}
+              strokeWidth={iniTerpilih ? 2.5 : 1}
+              vectorEffect="non-scaling-stroke"
               className="cursor-pointer transition-[fill] hover:opacity-80"
               onClick={() => onKlikProvinsi(p.nama)}>
               <title>{p.nama}{Number.isFinite(v) ? ` — ${fmt(v as number)}` : " — belum ada data"}</title>
@@ -1167,8 +1214,8 @@ function PanelRingkasanAI({
       ) : galat ? (
         <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-700">{galat}</p>
       ) : (
-        <div className="max-h-[420px] flex-1 overflow-y-auto whitespace-pre-wrap text-[13px] leading-relaxed text-slate-700">
-          {teks}
+        <div className="max-h-[420px] flex-1 overflow-y-auto text-[13px] leading-relaxed text-slate-700">
+          {renderMarkdown(teks)}
         </div>
       )}
 
