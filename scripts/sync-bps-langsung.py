@@ -45,6 +45,29 @@ VARS = {
                                      satuan="Miliar Rupiah", price_base="adhk"),
 }
 
+# indikator tambahan sesuai ketersediaan BPS (dicek dari daftar tahun)
+VARS_TAMBAHAN = {
+    # PDRB tahunan provinsi (2010-2025)
+    "pdrb_tahunan_adhb_prov": dict(var=286, level="prov", kategori="pdrb",
+                                   label="PDRB Tahunan ADHB (Provinsi)", satuan="Miliar Rupiah"),
+    # Gini rasio provinsi (2002-2026)
+    "gini_rasio_prov": dict(var=98, level="prov", kategori="kemiskinan",
+                            label="Gini Rasio (Provinsi)", satuan="Indeks"),
+    # inflasi bulanan (2024-2026)
+    "inflasi_mtm_prov": dict(var=2262, level="prov", kategori="inflasi",
+                             label="Inflasi Month-to-Month (Provinsi)", satuan="Persen"),
+    "inflasi_yoy_kab": dict(var=2249, level="kab", kategori="inflasi",
+                            label="Inflasi Year-on-Year (Kab/Kota)", satuan="Persen"),
+    # ketenagakerjaan kabupaten (2017-2025)
+    "tpt_kab": dict(var=2824, level="kab", kategori="ketenagakerjaan",
+                    label="Tingkat Pengangguran Terbuka (Kab/Kota)", satuan="Persen"),
+    # kependudukan provinsi
+    "penduduk_prov": dict(var=2781, level="prov", kategori="kependudukan",
+                          label="Jumlah Penduduk (Provinsi)", satuan="Jiwa"),
+    "kepadatan_prov": dict(var=141, level="prov", kategori="kependudukan",
+                           label="Kepadatan Penduduk (Provinsi)", satuan="Jiwa/km²"),
+}
+
 # indikator non-sektor (turvar 0) — dipakai pada tahap berikutnya
 VARS_NONSEKTOR = {
     "inflasi_yoy_prov":  dict(var=2263, level="prov", kategori="inflasi",
@@ -110,6 +133,26 @@ def ambil(path_qs: str) -> dict:
         raise RuntimeError(f"BPS tidak mengembalikan data: status={d.get('status')} "
                            f"availability={d.get('data-availability')}")
     return d
+
+
+def daftar_turvar(kunci: str, var: int) -> list:
+    """daftar turvar (rincian kolom) yang tersedia untuk satu var."""
+    jalur = f"/v1/api/list/model/turvar/domain/{DOMAIN_PUSAT}/key/{kunci}?var={var}&nopage=1"
+    try:
+        d = ambil(jalur)
+    except Exception:
+        return []
+    data = d.get("data")
+    if not (isinstance(data, list) and len(data) == 2):
+        return []
+    isi = data[1]
+    if not isinstance(isi, list):
+        return []
+    out = []
+    for x in isi:
+        if isinstance(x, dict) and x.get("turvar_id") is not None:
+            out.append(int(x["turvar_id"]))
+    return out
 
 
 def ambil_dinamis(kunci: str, var: int, th: str, turvar=None, turth=None) -> dict:
@@ -290,6 +333,7 @@ def main():
     katalog = dict(VARS)
     if a.non_sektor:
         katalog.update(VARS_NONSEKTOR)
+        katalog.update(VARS_TAMBAHAN)
     daftar = list(katalog.items()) if a.var == "all" else [(a.var, katalog[a.var])]
 
     print("=== Sinkronisasi BPS → PostgreSQL ===")
@@ -321,6 +365,19 @@ def main():
                               turvar=None, turth=(a.turth or None))
             wilayah = baca_vervar(d)
             baris = urai_datacontent(d, var)
+
+            # sebagian indikator (gini, TPT, IPM, kemiskinan, kepadatan)
+            # memerlukan turvar; tanpa itu BPS mengembalikan 0 nilai.
+            if not baris:
+                for tv in daftar_turvar(kunci, var)[:3]:
+                    d2 = ambil_dinamis(kunci, var, a.th, turvar=tv,
+                                       turth=(a.turth or None))
+                    b2 = urai_datacontent(d2, var)
+                    if b2:
+                        d, baris = d2, b2
+                        wilayah = baca_vervar(d2) or wilayah
+                        print(f"      · memakai turvar={tv}")
+                        break
             print(f"  [{kode}] var={var} → {len(wilayah)} wilayah · {len(baris)} nilai")
             if not a.kering:
                 upsert_sektor(cur)
