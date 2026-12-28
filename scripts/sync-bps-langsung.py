@@ -2,88 +2,104 @@
 """
 Sinkronisasi data ekonomi dari Web API BPS LANGSUNG → PostgreSQL (MIH).
 
-Mengikuti pola dokumentasi paket "API BPS":
-  Scheduled Sync → PostgreSQL  (dashboard 100% membaca dari basis data)
+PARSER v2 — sesuai hasil verifikasi: 8 var (286, 543, 2824, 2207, 7, 192, 621, 141)
+100% tersedia di BPS TANPA mengirim filter turvar/turth.
 
-Keunggulan vs perantara MCP:
-  • 1 permintaan = SEMUA wilayah × SEMUA sektor (bukan 1 wilayah/permintaan)
-  • tanpa kuota harian, tanpa pembatasan laju
-  • mencakup 38 provinsi (termasuk provinsi hasil pemekaran Papua)
+Cara kerja:
+  1. GET /v1/api/list/model/data/domain/0000/var/{var_id}/th/{th_id}/key/{key}
+     TANPA parameter turvar/turth.
+  2. Loop kombinasi json.vervar × json.turvar × json.tahun × json.turtahun
+     langsung dari respons. Kunci datacontent = {vervar}{var}{turvar}{tahun}{turtahun}
+     (untuk var tanpa rincian, BPS mengembalikan val=0 dan angka 0 itu ikut ke key).
+  3. Nama wilayah: tag HTML dibuang (mis. "<b>ACEH</b>" pada var 2824, 7, 621).
+  4. Tampilan/total: pilih turvar & turth yang benar per indikator (lihat PILIH).
+  5. Baris total provinsi (kode berakhiran "00") dipisahkan agar tidak
+     mengacaukan rata-rata & skala warna peta.
 
-Sifat: IDEMPOTEN — aman dijalankan berulang (UPSERT, bukan hapus-lalu-isi).
-Kunci API dibaca dari berkas ~/.bps-api-key atau variabel lingkungan BPS_API_KEY
-(tidak pernah ditulis ke log maupun output).
+Sifat: IDEMPOTEN (UPSERT). Kunci API dari ~/.bps-api-key / BPS_API_KEY.
 """
 
 import argparse
 import json
 import os
+import re
 import sys
 import time
-import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
 BASIS = "https://webapi.bps.go.id"
-DOMAIN_PUSAT = "0000"          # domain "0000" = seluruh wilayah dalam satu permintaan
+DOMAIN_PUSAT = "0000"
 TIMEOUT = 120
-JEDA = 1.0                     # jeda antar permintaan (sopan terhadap penyedia)
+JEDA = 0.8
 
-# ── Wilayah & sektor (dari katalog paket API BPS) ──────────────────────────
-VARS = {
-    "pdrb_triwulanan_adhb": dict(var=2268, level="prov", kategori="pdrb",
-                                 label="PDRB Triwulanan ADHB (17 Lapangan Usaha)",
-                                 satuan="Miliar Rupiah", price_base="adhb"),
-    "pdrb_triwulanan_adhk": dict(var=2267, level="prov", kategori="pdrb",
-                                 label="PDRB Triwulanan ADHK 2010 (17 Lapangan Usaha)",
-                                 satuan="Miliar Rupiah", price_base="adhk"),
-    "pdrb_triwulanan_adhb_kab": dict(var=2776, level="kab", kategori="pdrb",
-                                     label="PDRB Triwulanan ADHB Kab/Kota (17 Lapangan Usaha)",
-                                     satuan="Miliar Rupiah", price_base="adhb"),
-    "pdrb_triwulanan_adhk_kab": dict(var=2775, level="kab", kategori="pdrb",
-                                     label="PDRB Triwulanan ADHK 2010 Kab/Kota (17 Lapangan Usaha)",
-                                     satuan="Miliar Rupiah", price_base="adhk"),
+# ── Katalog indikator ─────────────────────────────────────────────────────
+# pilih: turvar & turth yang dipakai untuk tampilan/total
+#   None = pakai yang pertama tersedia
+KATALOG = {
+    # PDRB triwulanan (rincian 17 lapangan usaha)
+    "pdrb_triwulanan_adhb": dict(
+        var=2268, level="prov", kategori="pdrb", satuan="Miliar Rupiah",
+        label="PDRB Triwulanan ADHB (17 Lapangan Usaha)", pilih_turvar=None),
+    "pdrb_triwulanan_adhk": dict(
+        var=2267, level="prov", kategori="pdrb", satuan="Miliar Rupiah",
+        label="PDRB Triwulanan ADHK 2010 (17 Lapangan Usaha)", pilih_turvar=None),
+    "pdrb_triwulanan_adhb_kab": dict(
+        var=2776, level="kab", kategori="pdrb", satuan="Miliar Rupiah",
+        label="PDRB Triwulanan ADHB Kab/Kota", pilih_turvar=None),
+    "pdrb_triwulanan_adhk_kab": dict(
+        var=2775, level="kab", kategori="pdrb", satuan="Miliar Rupiah",
+        label="PDRB Triwulanan ADHK 2010 Kab/Kota", pilih_turvar=None),
+
+    # 8 var hasil verifikasi — TANPA filter turvar/turth
+    "pdrb_tahunan_prov": dict(
+        var=286, level="prov", kategori="pdrb", satuan="Miliar Rupiah",
+        label="PDRB Tahunan (Provinsi)", pilih_turvar=[530, 531], pilih_turth=[0]),
+    "tpt_prov": dict(
+        var=543, level="prov", kategori="ketenagakerjaan", satuan="Persen",
+        label="Tingkat Pengangguran Terbuka (Provinsi)",
+        pilih_turvar=[0], pilih_turth=[189, 190]),
+    "tpt_kab": dict(
+        var=2824, level="kab", kategori="ketenagakerjaan", satuan="Persen",
+        label="Tingkat Pengangguran Terbuka (Kab/Kota)",
+        pilih_turvar=[585], pilih_turth=[0], buang_total=True),
+    "ipm_prov": dict(
+        var=2207, level="prov", kategori="ipm", satuan="Indeks",
+        label="Indeks Pembangunan Manusia (Provinsi)",
+        pilih_turvar=[0], pilih_turth=[0]),
+    "ipm_kab": dict(
+        var=7, level="kab", kategori="ipm", satuan="Indeks",
+        label="Indeks Pembangunan Manusia (Kab/Kota)",
+        pilih_turvar=[0], pilih_turth=[0], buang_total=True),
+    "kemiskinan_p0_prov": dict(
+        var=192, level="prov", kategori="kemiskinan", satuan="Persen",
+        label="Persentase Penduduk Miskin (P0) — Provinsi",
+        pilih_turvar=[434], pilih_turth=[61, 62]),
+    "kemiskinan_p0_kab": dict(
+        var=621, level="kab", kategori="kemiskinan", satuan="Persen",
+        label="Persentase Penduduk Miskin (P0) — Kab/Kota",
+        pilih_turvar=[0], pilih_turth=[0], buang_total=True),
+    "kepadatan_prov": dict(
+        var=141, level="prov", kategori="kependudukan", satuan="Jiwa/km²",
+        label="Kepadatan Penduduk (Provinsi)",
+        pilih_turvar=[0], pilih_turth=[0]),
+
+    # tambahan
+    "inflasi_yoy_prov": dict(
+        var=2263, level="prov", kategori="inflasi", satuan="Persen",
+        label="Inflasi Year-on-Year (Provinsi)", pilih_turvar=[0]),
+    "inflasi_yoy_kab": dict(
+        var=2249, level="kab", kategori="inflasi", satuan="Persen",
+        label="Inflasi Year-on-Year (Kab/Kota)", pilih_turvar=[0], buang_total=True),
+    "gini_rasio_prov": dict(
+        var=98, level="prov", kategori="kemiskinan", satuan="Indeks",
+        label="Gini Rasio (Provinsi)", pilih_turvar=None),
+    "penduduk_prov": dict(
+        var=2781, level="prov", kategori="kependudukan", satuan="Jiwa",
+        label="Jumlah Penduduk (Provinsi)", pilih_turvar=[0], pilih_turth=[0]),
 }
 
-# indikator tambahan sesuai ketersediaan BPS (dicek dari daftar tahun)
-VARS_TAMBAHAN = {
-    # PDRB tahunan provinsi (2010-2025)
-    "pdrb_tahunan_adhb_prov": dict(var=286, level="prov", kategori="pdrb",
-                                   label="PDRB Tahunan ADHB (Provinsi)", satuan="Miliar Rupiah"),
-    # Gini rasio provinsi (2002-2026)
-    "gini_rasio_prov": dict(var=98, level="prov", kategori="kemiskinan",
-                            label="Gini Rasio (Provinsi)", satuan="Indeks"),
-    # inflasi bulanan (2024-2026)
-    "inflasi_mtm_prov": dict(var=2262, level="prov", kategori="inflasi",
-                             label="Inflasi Month-to-Month (Provinsi)", satuan="Persen"),
-    "inflasi_yoy_kab": dict(var=2249, level="kab", kategori="inflasi",
-                            label="Inflasi Year-on-Year (Kab/Kota)", satuan="Persen"),
-    # ketenagakerjaan kabupaten (2017-2025)
-    "tpt_kab": dict(var=2824, level="kab", kategori="ketenagakerjaan",
-                    label="Tingkat Pengangguran Terbuka (Kab/Kota)", satuan="Persen"),
-    # kependudukan provinsi
-    "penduduk_prov": dict(var=2781, level="prov", kategori="kependudukan",
-                          label="Jumlah Penduduk (Provinsi)", satuan="Jiwa"),
-    "kepadatan_prov": dict(var=141, level="prov", kategori="kependudukan",
-                           label="Kepadatan Penduduk (Provinsi)", satuan="Jiwa/km²"),
-}
-
-# indikator non-sektor (turvar 0) — dipakai pada tahap berikutnya
-VARS_NONSEKTOR = {
-    "inflasi_yoy_prov":  dict(var=2263, level="prov", kategori="inflasi",
-                              label="Inflasi Year-on-Year (Provinsi)", satuan="Persen"),
-    "kemiskinan_p0_prov": dict(var=192, level="prov", kategori="kemiskinan",
-                               label="Persentase Penduduk Miskin (P0) — Provinsi", satuan="Persen"),
-    "kemiskinan_p0_kab": dict(var=621, level="kab", kategori="kemiskinan",
-                              label="Persentase Penduduk Miskin (P0) — Kab/Kota", satuan="Persen"),
-    "tpt_prov":          dict(var=543, level="prov", kategori="ketenagakerjaan",
-                              label="Tingkat Pengangguran Terbuka (TPT) — Provinsi", satuan="Persen"),
-    "ipm_prov":          dict(var=2207, level="prov", kategori="ipm",
-                              label="Indeks Pembangunan Manusia — Provinsi", satuan="Indeks"),
-    "ipm_kab":           dict(var=7, level="kab", kategori="ipm",
-                              label="Indeks Pembangunan Manusia — Kab/Kota", satuan="Indeks"),
-}
-
+# 17 lapangan usaha + TOTAL (turvar BPS)
 SEKTOR = [
     (2005, "A", "Pertanian, Kehutanan dan Perikanan"),
     (2006, "B", "Pertambangan dan Penggalian"),
@@ -105,13 +121,20 @@ SEKTOR = [
     (2022, "TOTAL", "TOTAL PDRB"),
 ]
 
-# triwulan: 31=TW I, 32=TW II, 33=TW III, 34=TW IV, 35=Tahunan
-TRIWULAN = {31: "Triwulan I", 32: "Triwulan II", 33: "Triwulan III",
-            34: "Triwulan IV", 35: "Tahunan"}
+TRIWULAN = {0: "Tahunan", 31: "Triwulan I", 32: "Triwulan II",
+            33: "Triwulan III", 34: "Triwulan IV", 35: "Tahunan"}
+BULAN = {1: "Januari", 2: "Februari", 3: "Maret", 4: "April", 5: "Mei", 6: "Juni",
+         7: "Juli", 8: "Agustus", 9: "September", 10: "Oktober", 11: "November",
+         12: "Desember"}
+
+
+def bersih_nama(nama: str) -> str:
+    """buang tag HTML (BPS mengirim mis. '<b>ACEH</b>') dan rapikan spasi."""
+    t = re.sub(r"<[^>]*>", "", nama or "")
+    return re.sub(r"\s+", " ", t).strip()
 
 
 def kunci_api() -> str:
-    """Baca kunci API BPS dari berkas/lingkungan (tidak pernah ditampilkan)."""
     k = os.environ.get("BPS_API_KEY", "").strip()
     if k:
         return k
@@ -123,154 +146,126 @@ def kunci_api() -> str:
     sys.exit("Kunci API BPS tidak ditemukan (BPS_API_KEY / ~/.bps-api-key)")
 
 
-def ambil(path_qs: str) -> dict:
-    """Permintaan GET ke Web API BPS (kunci dikirim di path)."""
-    url = f"{BASIS}{path_qs}"
-    req = urllib.request.Request(url, headers={"User-Agent": "MIH-BPS-Sync/1.0"})
+def ambil(jalur: str) -> dict:
+    req = urllib.request.Request(f"{BASIS}{jalur}",
+                                 headers={"User-Agent": "MIH-BPS-Sync/2.0"})
     with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-        d = json.loads(r.read().decode())
-    if d.get("status") != "OK" or d.get("data-availability") != "available":
-        raise RuntimeError(f"BPS tidak mengembalikan data: status={d.get('status')} "
-                           f"availability={d.get('data-availability')}")
+        return json.loads(r.read().decode())
+
+
+def hit(kunci: str, var: int, th: str) -> dict:
+    """POIN 1: hit TANPA filter turvar/turth."""
+    d = ambil(f"/v1/api/list/model/data/domain/{DOMAIN_PUSAT}/var/{var}/th/{th}/key/{kunci}")
+    if d.get("status") != "OK":
+        raise RuntimeError(f"BPS status={d.get('status')}")
+    if d.get("data-availability") != "available":
+        raise RuntimeError(f"data-availability={d.get('data-availability')}")
     return d
 
 
-def daftar_turvar(kunci: str, var: int) -> list:
-    """daftar turvar (rincian kolom) yang tersedia untuk satu var."""
-    jalur = f"/v1/api/list/model/turvar/domain/{DOMAIN_PUSAT}/key/{kunci}?var={var}&nopage=1"
-    try:
-        d = ambil(jalur)
-    except Exception:
-        return []
-    data = d.get("data")
-    if not (isinstance(data, list) and len(data) == 2):
-        return []
-    isi = data[1]
-    if not isinstance(isi, list):
-        return []
+def daftar(blok) -> list:
+    """ubah blok vervar/turvar/tahun/turtahun → [{val, label}] dengan val=str."""
     out = []
-    for x in isi:
-        if isinstance(x, dict) and x.get("turvar_id") is not None:
-            out.append(int(x["turvar_id"]))
-    return out
-
-
-def ambil_dinamis(kunci: str, var: int, th: str, turvar=None, turth=None) -> dict:
-    """Ambil nilai dinamis: /v1/api/list/model/data/domain/0000/var/{var}/th/{th}/key/{key}"""
-    qs = ""
-    pasangan = []
-    if turvar is not None:
-        pasangan.append(f"turvar={turvar}")
-    if turth is not None:
-        pasangan.append(f"turth={turth}")
-    if pasangan:
-        qs = "?" + "&".join(pasangan)
-    jalur = f"/v1/api/list/model/data/domain/{DOMAIN_PUSAT}/var/{var}/th/{th}/key/{kunci}{qs}"
-    return ambil(jalur)
-
-
-def baca_vervar(d: dict) -> list:
-    """Daftar wilayah dari respons (vervar.val panjangnya TIDAK seragam)."""
-    out = []
-    for v in d.get("vervar") or []:
-        val = str(v.get("val", "")).strip()
-        if not val:
+    for x in blok or []:
+        if not isinstance(x, dict):
             continue
-        out.append({"code": val, "name": bersih_nama(v.get("label") or "")})
+        v = x.get("val")
+        if v is None:
+            continue
+        out.append({"val": str(v), "label": bersih_nama(x.get("label") or "")})
     return out
 
 
-def urai_datacontent(d: dict, var: int) -> list:
+def urai(d: dict, var: int) -> list:
     """
-    Urai datacontent dengan kunci gabungan TANPA pemisah:
-        {vervar}{var}{turvar}{tahun}{turtahun}
-    Panjang tiap bagian tidak seragam → cocokkan secara adaptif memakai
-    daftar vervar/turvar/tahun/turtahun yang dikirim BPS.
+    POIN 2: loop kombinasi vervar × turvar × tahun × turtahun langsung dari
+    respons, lalu bentuk kunci datacontent = {vervar}{var}{turvar}{tahun}{turtahun}.
     """
     dc = d.get("datacontent") or {}
-    vervar = baca_vervar(d)
-    turvar = [str(t.get("val", "")) for t in (d.get("turvar") or [])]
-    tahun = [str(t.get("val", "")) for t in (d.get("tahun") or [])]
-    turtahun = [str(t.get("val", "")) for t in (d.get("turtahun") or [])]
+    if not dc:
+        return []
     var_s = str(var)
+    vervar = daftar(d.get("vervar"))
+    turvar = daftar(d.get("turvar"))
+    tahun = daftar(d.get("tahun"))
+    turtahun = daftar(d.get("turtahun"))
 
-    # himpunan panjang tiap bagian (untuk pencocokan adaptif)
-    set_ver = sorted({len(v["code"]) for v in vervar})
-    set_tur = sorted({len(t) for t in turvar})
-    set_th = sorted({len(t) for t in tahun})
-    set_turth = sorted({len(t) for t in turtahun})
-    nama = {v["code"]: v["name"] for v in vervar}
+    # bila blok rincian kosong → BPS memakai val "0" di dalam kunci
+    if not turvar:
+        turvar = [{"val": "0", "label": ""}]
+    if not turtahun:
+        turtahun = [{"val": "0", "label": ""}]
 
     hasil = []
-    for kunci, nilai in dc.items():
-        sisa = kunci
-        cocok = None
-        for lv in set_ver:
-            for lt in set_tur:
-                for lth in set_th:
-                    for ltt in set_turth:
-                        if lv + len(var_s) + lt + lth + ltt != len(kunci):
-                            continue
-                        c = kunci[:lv]
-                        t = kunci[lv + len(var_s): lv + len(var_s) + lt]
-                        thn = kunci[lv + len(var_s) + lt: lv + len(var_s) + lt + lth]
-                        tt = kunci[lv + len(var_s) + lt + lth:]
-                        if c in nama and (t in turvar or lt == 0) and thn in tahun and (tt in turtahun or ltt == 0):
-                            cocok = (c, t, thn, tt)
-                            break
-                    if cocok:
-                        break
-                if cocok:
-                    break
-            if cocok:
-                break
-        if not cocok:
-            continue
-        c, t, thn, tt = cocok
-        try:
-            angka = float(nilai)
-        except (TypeError, ValueError):
-            continue
-        hasil.append({
-            "region_code": c,
-            "nama_wilayah": nama.get(c, ""),
-            "sector_id": int(t) if t else 0,
-            "year": 1900 + int(thn),
-            "quarter_id": int(tt) if tt else 0,
-            "value": angka,
-        })
+    for v in vervar:
+        for tv in turvar:
+            for th in tahun:
+                for tt in turtahun:
+                    k = f"{v['val']}{var_s}{tv['val']}{th['val']}{tt['val']}"
+                    nilai = dc.get(k)
+                    if nilai is None:
+                        continue
+                    try:
+                        angka = float(nilai)
+                    except (TypeError, ValueError):
+                        continue
+                    try:
+                        thn = 1900 + int(th["val"])
+                    except ValueError:
+                        thn = int(th["val"]) if th["val"].isdigit() else 0
+                    try:
+                        ttn = int(tt["val"])
+                    except ValueError:
+                        ttn = 0
+                    try:
+                        tvn = int(tv["val"])
+                    except ValueError:
+                        tvn = 0
+                    hasil.append({
+                        "region_code": v["val"],
+                        "nama_wilayah": v["label"],
+                        "turvar": tvn,
+                        "sector_id": tvn,
+                        "year": thn,
+                        "quarter_id": ttn,
+                        "value": angka,
+                    })
     return hasil
 
 
-def bersih_nama(nama: str) -> str:
-    """buang tag HTML (BPS mengirim mis. '<b>JAWA TENGAH</b>') dan rapikan spasi."""
-    import re as _re
-    t = _re.sub(r"<[^>]*>", "", nama or "")
-    return _re.sub(r"\s+", " ", t).strip()
-
-
 def jenis_level(kode: str) -> str:
-    """provinsi: 2 digit (mis. '64') atau 4 digit berakhiran '00' (mis. '6400')."""
+    """provinsi: 2 digit ('64') atau 4 digit berakhiran '00' ('6400')."""
     return "prov" if len(kode) == 2 or kode.endswith("00") else "kab"
 
 
-def upsert_master(cur, wilayah: list) -> int:
-    """Simpan wilayah (provinsi & kab/kota)."""
+# ── basis data ────────────────────────────────────────────────────────────
+def sambung():
+    import psycopg2
+    return psycopg2.connect(
+        host=os.environ.get("MIH_DB_HOST", "172.19.0.6"),
+        port=int(os.environ.get("MIH_DB_PORT", "5432")),
+        dbname=os.environ.get("MIH_DB_NAME", "mih"),
+        user=os.environ.get("MIH_DB_USER", "mih"),
+        password=os.environ.get("MIH_DB_PASS", "mih"),
+        connect_timeout=15)
+
+
+def simpan_master(cur, wilayah: list) -> int:
     n = 0
     for w in wilayah:
-        kode = w["code"]
         cur.execute(
             """INSERT INTO bps_regions (code, province_code, name, level)
                VALUES (%s, %s, %s, %s)
                ON CONFLICT (code) DO UPDATE
                  SET name = EXCLUDED.name, level = EXCLUDED.level,
                      province_code = EXCLUDED.province_code, updated_at = NOW()""",
-            (kode, kode[:2], w["name"], jenis_level(kode)))
+            (w["region_code"], w["region_code"][:2], w["nama_wilayah"],
+             jenis_level(w["region_code"])))
         n += 1
     return n
 
 
-def upsert_sektor(cur) -> int:
+def simpan_sektor(cur):
     for sid, kode, label in SEKTOR:
         cur.execute(
             """INSERT INTO bps_sectors (sector_id, code, label, urut)
@@ -280,26 +275,19 @@ def upsert_sektor(cur) -> int:
             (sid, kode, label, sid))
     cur.execute("INSERT INTO bps_sectors (sector_id, code, label, urut) "
                 "VALUES (0, '', 'Bukan sektor', 0) ON CONFLICT (sector_id) DO NOTHING")
-    return len(SEKTOR) + 1
 
 
-def upsert_metrik(cur, katalog: dict) -> int:
-    n = 0
-    for kode, c in katalog.items():
-        cur.execute(
-            """INSERT INTO bps_metrics (var_id, kategori, kode, label, satuan, price_base, level)
-               VALUES (%s, %s, %s, %s, %s, %s, %s)
-               ON CONFLICT (var_id) DO UPDATE
-                 SET kategori = EXCLUDED.kategori, kode = EXCLUDED.kode,
-                     label = EXCLUDED.label, satuan = EXCLUDED.satuan,
-                     price_base = EXCLUDED.price_base, level = EXCLUDED.level""",
-            (c["var"], c["kategori"], kode, c["label"], c["satuan"],
-             c.get("price_base"), c["level"]))
-        n += 1
-    return n
+def simpan_metrik(cur, kode: str, c: dict):
+    cur.execute(
+        """INSERT INTO bps_metrics (var_id, kategori, kode, label, satuan, price_base, level)
+           VALUES (%s, %s, %s, %s, %s, %s, %s)
+           ON CONFLICT (var_id) DO UPDATE
+             SET kategori = EXCLUDED.kategori, kode = EXCLUDED.kode,
+                 label = EXCLUDED.label, satuan = EXCLUDED.satuan, level = EXCLUDED.level""",
+        (c["var"], c["kategori"], kode, c["label"], c["satuan"], None, c["level"]))
 
 
-def upsert_nilai(cur, var: int, baris: list) -> int:
+def simpan_nilai(cur, var: int, baris: list) -> int:
     n = 0
     for b in baris:
         cur.execute(
@@ -312,90 +300,93 @@ def upsert_nilai(cur, var: int, baris: list) -> int:
     return n
 
 
-def catat_run(cur, var, level, tahun, triwulan, status, baris, pesan, mulai):
+def catat(cur, var, level, status, baris, pesan, mulai):
     cur.execute(
-        """INSERT INTO bps_sync_runs (var_id, level, tahun, triwulan, status,
-                                      rows_upserted, pesan, started_at, finished_at)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())""",
-        (var, level, tahun, triwulan, status, baris, pesan, mulai))
+        """INSERT INTO bps_sync_runs (var_id, level, status, rows_upserted, pesan,
+                                      started_at, finished_at)
+           VALUES (%s, %s, %s, %s, %s, %s, NOW())""",
+        (var, level, status, baris, pesan, mulai))
+
+
+def pilih_baris(baris: list, c: dict) -> list:
+    """
+    POIN 4: pilih turvar & turth untuk tampilan/total.
+    Bila pilih_turvar/pilih_turth tidak diset → pakai semua (rincian lengkap).
+    """
+    tv = c.get("pilih_turvar")
+    tt = c.get("pilih_turth")
+    out = baris
+    if tv is not None:
+        out = [b for b in out if b["turvar"] in tv]
+    if tt is not None:
+        out = [b for b in out if b["quarter_id"] in tt]
+    return out
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Sinkronisasi data ekonomi BPS → PostgreSQL")
-    ap.add_argument("--var", default="all", help="kode var (mis. pdrb_triwulanan_adhb) atau 'all'")
-    ap.add_argument("--th", default="126", help="ID tahun BPS (126=2026); boleh '124:126'")
-    ap.add_argument("--turth", default="33", help="ID triwulan (31-35); kosongkan untuk semua")
-    ap.add_argument("--non-sektor", action="store_true", help="sertakan indikator non-sektor")
-    ap.add_argument("--kering", action="store_true", help="uji tanpa menyimpan ke basis data")
+    ap = argparse.ArgumentParser(description="Sinkronisasi BPS → PostgreSQL (parser v2)")
+    ap.add_argument("--var", default="all", help="kode indikator atau 'all'")
+    ap.add_argument("--th", default="126", help="ID tahun; boleh '124;125;126'")
+    ap.add_argument("--kering", action="store_true", help="uji tanpa menyimpan")
+    ap.add_argument("--rincian", action="store_true",
+                    help="pakai SEMUA turvar (rincian lengkap), bukan hanya pilihan tampilan")
     a = ap.parse_args()
 
     kunci = kunci_api()
-    katalog = dict(VARS)
-    if a.non_sektor:
-        katalog.update(VARS_NONSEKTOR)
-        katalog.update(VARS_TAMBAHAN)
-    daftar = list(katalog.items()) if a.var == "all" else [(a.var, katalog[a.var])]
+    daftar_ind = list(KATALOG.items()) if a.var == "all" else [(a.var, KATALOG[a.var])]
 
-    print("=== Sinkronisasi BPS → PostgreSQL ===")
-    print(f"  var     : {', '.join(k for k, _ in daftar)}")
-    print(f"  tahun   : {a.th} | turth: {a.turth or 'semua'}")
-    print(f"  mode    : {'UJI (tanpa simpan)' if a.kering else 'SIMPAN'}")
+    print("=== Sinkronisasi BPS → PostgreSQL (parser v2) ===")
+    print(f"  indikator: {', '.join(k for k, _ in daftar_ind)}")
+    print(f"  tahun    : {a.th}")
+    print(f"  mode     : {'UJI' if a.kering else 'SIMPAN'}"
+          f"{' + rincian lengkap' if a.rincian else ''}")
     print()
 
-    # sambung basis data
-    cur = None
-    conn = None
+    cur = conn = None
     if not a.kering:
-        import psycopg2
-        conn = psycopg2.connect(
-            host=os.environ.get("MIH_DB_HOST", "172.19.0.6"),
-            port=int(os.environ.get("MIH_DB_PORT", "5432")),
-            dbname=os.environ.get("MIH_DB_NAME", "mih"),
-            user=os.environ.get("MIH_DB_USER", "mih"),
-            password=os.environ.get("MIH_DB_PASS", "mih"),
-            connect_timeout=15)
+        conn = sambung()
         cur = conn.cursor()
 
     ringkas = []
-    for kode, c in daftar:
+    for kode, c in daftar_ind:
         var = int(c["var"])
         mulai = datetime.now(timezone.utc)
         try:
-            d = ambil_dinamis(kunci, var, a.th,
-                              turvar=None, turth=(a.turth or None))
-            wilayah = baca_vervar(d)
-            baris = urai_datacontent(d, var)
+            d = hit(kunci, var, a.th)
+            semua = urai(d, var)
+            if not semua:
+                raise RuntimeError("tidak ada nilai pada respons")
 
-            # sebagian indikator (gini, TPT, IPM, kemiskinan, kepadatan)
-            # memerlukan turvar; tanpa itu BPS mengembalikan 0 nilai.
-            if not baris:
-                for tv in daftar_turvar(kunci, var)[:3]:
-                    d2 = ambil_dinamis(kunci, var, a.th, turvar=tv,
-                                       turth=(a.turth or None))
-                    b2 = urai_datacontent(d2, var)
-                    if b2:
-                        d, baris = d2, b2
-                        wilayah = baca_vervar(d2) or wilayah
-                        print(f"      · memakai turvar={tv}")
-                        break
-            print(f"  [{kode}] var={var} → {len(wilayah)} wilayah · {len(baris)} nilai")
+            # POIN 5: baris total provinsi (kode berakhiran '00') dipisahkan
+            if c.get("buang_total"):
+                inti = [b for b in semua if not b["region_code"].endswith("00")]
+            else:
+                inti = semua
+
+            # POIN 4: pilih turvar/turth untuk tampilan
+            if not a.rincian:
+                inti = pilih_baris(inti, c)
+
+            n_wil = len({b["region_code"] for b in inti})
+            n_th = len({b["year"] for b in inti})
+            print(f"  [{kode}] var={var} → {len(semua)} nilai mentah · "
+                  f"{len(inti)} dipakai · {n_wil} wilayah · {n_th} tahun")
+
             if not a.kering:
-                upsert_sektor(cur)
-                upsert_metrik(cur, {kode: c})
-                upsert_master(cur, wilayah)
-                n = upsert_nilai(cur, var, baris)
-                th0 = baris[0]["year"] if baris else None
-                tw0 = baris[0]["quarter_id"] if baris else None
-                catat_run(cur, var, c["level"], th0, tw0, "ok", n, None, mulai)
+                simpan_sektor(cur)
+                simpan_metrik(cur, kode, c)
+                simpan_master(cur, inti)
+                n = simpan_nilai(cur, var, inti)
+                catat(cur, var, c["level"], "ok", n, None, mulai)
                 conn.commit()
                 print(f"      ✓ tersimpan: {n} baris")
-            ringkas.append((kode, len(wilayah), len(baris)))
+            ringkas.append((kode, n_wil, len(inti)))
         except Exception as e:
             pesan = f"{type(e).__name__}: {str(e)[:150]}"
             print(f"      ✗ {pesan}")
             if not a.kering:
                 conn.rollback()
-                catat_run(cur, var, c["level"], None, None, "gagal", 0, pesan, mulai)
+                catat(cur, var, c["level"], "gagal", 0, pesan, mulai)
                 conn.commit()
             ringkas.append((kode, 0, 0))
         time.sleep(JEDA)
@@ -407,7 +398,7 @@ def main():
     print()
     print("=== RINGKASAN ===")
     for kode, nw, nb in ringkas:
-        print(f"  {kode:28s} {nw:>4} wilayah {nb:>7} nilai")
+        print(f"  {kode:26s} {nw:>4} wilayah {nb:>8} nilai")
 
 
 if __name__ == "__main__":
