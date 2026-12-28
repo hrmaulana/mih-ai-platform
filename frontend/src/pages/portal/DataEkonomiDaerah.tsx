@@ -67,7 +67,10 @@ export default function DataEkonomiDaerah() {
   const [daftarSektor, setDaftarSektor] = useState<{ sector_id: number; code: string; label: string }[]>([]);
   const [provinsi, setProvinsi] = useState("Jawa Tengah");
   const [level, setLevel] = useState<"indonesia" | "provinsi">("indonesia");
-  const [agregatProvinsi, setAgregatProvinsi] = useState<{ provinsi: string; kode: string; nilai: number | null }[]>([]);
+  const [agregatProvinsi, setAgregatProvinsi] = useState<{
+    provinsi: string; kode: string; nilai: number | null;
+    tahun_data?: number | null; periode?: string;
+  }[]>([]);
   // peta nama provinsi (menurut peta) → kode BPS, untuk kueri ke endpoint
   const [petaProvinsi, setPetaProvinsi] = useState<Record<string, string>>({});
   const [perbandingan, setPerbandingan] = useState<BarisPerbandingan[]>([]);
@@ -85,14 +88,19 @@ export default function DataEkonomiDaerah() {
       .then((r) => r.json())
       .then((d) => {
         // urutkan menurun secara numerik (jangan andalkan urutan dari server)
-        const arr = (d.data ?? []) as { kode_wilayah: string; nama_wilayah: string; nilai: number | null }[];
+        const arr = (d.data ?? []) as {
+          kode_wilayah: string; nama_wilayah: string; nilai: number | null;
+          tahun_data?: number | null; periode?: string;
+        }[];
         // simpan peta nama → kode agar klik peta dapat diterjemahkan ke kode BPS
         const map: Record<string, string> = {};
         for (const x of arr) map[kunciPeta(x.nama_wilayah)] = x.kode_wilayah;
         setPetaProvinsi((lama) => ({ ...lama, ...map }));
         setAgregatProvinsi(
-          arr.map((x) => ({ provinsi: x.nama_wilayah, kode: x.kode_wilayah, nilai: x.nilai }))
-            .sort((a, b) => (b.nilai ?? -Infinity) - (a.nilai ?? -Infinity)),
+          arr.map((x) => ({
+            provinsi: x.nama_wilayah, kode: x.kode_wilayah, nilai: x.nilai,
+            tahun_data: x.tahun_data ?? null, periode: x.periode ?? "",
+          })).sort((a, b) => (b.nilai ?? -Infinity) - (a.nilai ?? -Infinity)),
         );
       })
       .catch(() => setAgregatProvinsi([]));
@@ -154,8 +162,9 @@ export default function DataEkonomiDaerah() {
           nama_tampil: x.provinsi,
           nilai: x.nilai,
           kode_wilayah: x.kode,
-          tahun_data: null,
-        }))
+          tahun_data: x.tahun_data ?? null,
+          periode: x.periode ?? "",
+          }))
       : perbandingan.map((x) => ({ nama_wilayah: x.nama_wilayah, nama_tampil: x.nama_tampil, nilai: x.nilai }));
     const nilai = sumber.map((x) => x.nilai).filter((v): v is number => v !== null);
     if (!nilai.length) return null;
@@ -430,7 +439,8 @@ export default function DataEkonomiDaerah() {
                 {(level === "indonesia"
                   ? agregatProvinsi.map((x) => ({
                       kode_wilayah: x.provinsi, nama_wilayah: x.provinsi, nama_tampil: x.provinsi,
-                      nilai: x.nilai, satuan: null, periode: "", tahun_data: null,
+                      nilai: x.nilai, satuan: null,
+                      periode: x.periode ?? "", tahun_data: x.tahun_data ?? null,
                     }))
                   : perbandingan
                 ).map((r, i) => (

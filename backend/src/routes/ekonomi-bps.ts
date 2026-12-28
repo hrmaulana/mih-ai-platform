@@ -47,6 +47,20 @@ const TRIWULAN: Record<number, string> = {
   33: "Triwulan III", 34: "Triwulan IV", 35: "Tahunan",
 };
 
+/** label bulan (beberapa indikator seperti inflasi memakai 1–12) */
+const BULAN: Record<number, string> = {
+  1: "Januari", 2: "Februari", 3: "Maret", 4: "April", 5: "Mei", 6: "Juni",
+  7: "Juli", 8: "Agustus", 9: "September", 10: "Oktober", 11: "November", 12: "Desember",
+};
+
+/** label periode: triwulan (31–35) atau bulan (1–12) */
+function labelPeriode(q: number | null | undefined): string {
+  if (!q) return "";
+  if (TRIWULAN[q]) return TRIWULAN[q];
+  if (BULAN[q]) return BULAN[q];
+  return "";   // periode BPS yang tidak dikenali → cukup tampilkan tahunnya
+}
+
 /** ubah nilai NUMERIC (dikirim pg sebagai string) menjadi number */
 function angka(v: unknown): number | null {
   if (v === null || v === undefined) return null;
@@ -54,15 +68,27 @@ function angka(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** ambil periode terbaru per indikator (tahun + triwulan) */
-async function periodeTerbaru(kode: string) {
-  const r = await pool.query<{ year: number; quarter_id: number }>(
-    `SELECT v.year, v.quarter_id
+/**
+ * Ambil periode terbaru + sector_id yang benar-benar ada untuk satu indikator.
+ *
+ * PDRB  → sector 2022 (TOTAL PDRB) atau sector yang diminta
+ * Lain  → sector_id yang tersedia (mis. kemiskinan memakai 432/433/434 untuk
+ *         P0/P1/P2, bukan 0)
+ */
+async function periodeTerbaru(kode: string, sektorDiminta: number | null = null) {
+  const sektor = sektorDiminta ?? (kode.startsWith("pdrb") ? 2022 : null);
+  const r = await pool.query<{ year: number; quarter_id: number; sector_id: number }>(
+    `SELECT v.year, v.quarter_id, v.sector_id
        FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
       WHERE m.kode = $1
+        AND ($2::int IS NULL OR v.sector_id = $2)
+        AND v.sector_id = COALESCE($2::int, (
+              SELECT v2.sector_id FROM bps_values v2
+                JOIN bps_metrics m2 ON m2.var_id = v2.var_id
+               WHERE m2.kode = $1 ORDER BY v2.sector_id LIMIT 1))
       ORDER BY v.year DESC, v.quarter_id DESC
       LIMIT 1`,
-    [kode],
+    [kode, sektor],
   );
   return r.rows[0] ?? null;
 }
@@ -143,15 +169,16 @@ ekonomiBpsRoutes.get("/kategori", async (req, res) => {
 ekonomiBpsRoutes.get("/provinsi", async (req, res) => {
   const kode = String(req.query.indikator ?? "");
   const kategori = req.query.kategori ? Number(req.query.kategori) : null;
-  const p = await periodeTerbaru(kode);
+  const p = await periodeTerbaru(kode, kategori);
   if (!p) return res.json({ indikator: kode, jumlah: 0, data: [] });
 
-  // sektor: bila kategori diminta pakai itu, bila tidak → TOTAL PDRB (2022) untuk PDRB
-  const sektor = kategori ?? (kode.startsWith("pdrb") ? 2022 : 0);
+  // sektor: dari periode terbaru (PDRB → 2022 TOTAL; lain → sector yang tersedia)
+  const sektor = p.sector_id;
   const r = await pool.query(
     `SELECT v.region_code AS kode_wilayah, r.name AS nama_wilayah,
             v.value AS nilai, v.year AS tahun_data, v.quarter_id AS triwulan,
-            m.satuan
+            m.satuan, (v.year::text || CASE WHEN v.quarter_id > 0
+              THEN ' - ' || COALESCE(v.quarter_id::text, '') ELSE '' END) AS periode
        FROM bps_values v
        JOIN bps_metrics m ON m.var_id = v.var_id
        JOIN bps_regions r ON r.code   = v.region_code
@@ -167,7 +194,13 @@ ekonomiBpsRoutes.get("/provinsi", async (req, res) => {
     satuan: r.rows[0]?.satuan ?? SATUAN[kode.split("_")[0]] ?? "",
     tahun: p.year, triwulan: TRIWULAN[p.quarter_id] ?? null,
     jumlah: r.rows.length,
-    data: r.rows.map((x) => ({ ...x, nilai: angka(x.nilai) })),
+    data: r.rows.map((x) => ({
+      ...x,
+      nilai: angka(x.nilai),
+      // periode tampilan: tahun + triwulan (bila ada)
+      periode: [x.tahun_data ?? p.year, labelPeriode(x.triwulan as number)]
+        .filter(Boolean).join(" - "),
+    })),
   });
 });
 
@@ -176,10 +209,10 @@ ekonomiBpsRoutes.get("/perbandingan", async (req, res) => {
   const kode = String(req.query.indikator ?? "");
   const provinsi = String(req.query.provinsi ?? "");
   const kategori = req.query.kategori ? Number(req.query.kategori) : null;
-  const p = await periodeTerbaru(kode);
+  const p = await periodeTerbaru(kode, kategori);
   if (!p) return res.json({ indikator: kode, provinsi, jumlah: 0, data: [] });
 
-  const sektor = kategori ?? (kode.startsWith("pdrb") ? 2022 : 0);
+  const sektor = p.sector_id;
   const r = await pool.query(
     `SELECT v.region_code AS kode_wilayah, r.name AS nama_wilayah,
             v.value AS nilai, m.satuan, v.year AS tahun_data,

@@ -133,7 +133,7 @@ def baca_vervar(d: dict) -> list:
         val = str(v.get("val", "")).strip()
         if not val:
             continue
-        out.append({"code": val, "name": (v.get("label") or "").strip()})
+        out.append({"code": val, "name": bersih_nama(v.get("label") or "")})
     return out
 
 
@@ -197,6 +197,13 @@ def urai_datacontent(d: dict, var: int) -> list:
             "value": angka,
         })
     return hasil
+
+
+def bersih_nama(nama: str) -> str:
+    """buang tag HTML (BPS mengirim mis. '<b>JAWA TENGAH</b>') dan rapikan spasi."""
+    import re as _re
+    t = _re.sub(r"<[^>]*>", "", nama or "")
+    return _re.sub(r"\s+", " ", t).strip()
 
 
 def jenis_level(kode: str) -> str:
