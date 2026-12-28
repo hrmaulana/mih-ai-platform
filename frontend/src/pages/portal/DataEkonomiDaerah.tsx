@@ -385,7 +385,7 @@ export default function DataEkonomiDaerah() {
                               <td className="border-b border-slate-100 px-3 py-2">
                                 <div className="h-1.5 w-full min-w-[60px] rounded-full bg-blue-100">
                                   <div className="h-1.5 rounded-full bg-blue-800"
-                                    style={{ width: `${((s.nilai ?? 0) / maks) * 100}%` }} />
+                                    style={{ width: `${Math.min(100, ((s.nilai ?? 0) / maks) * 100)}%` }} />
                                 </div>
                               </td>
                             </tr>
@@ -456,9 +456,9 @@ export default function DataEkonomiDaerah() {
                     }`}>{r.nama_tampil ?? r.nama_wilayah}</td>
                     <td className="border-b border-slate-100 px-3 py-2 text-right font-semibold tabular-nums text-slate-900">{fmt(r.nilai)}</td>
                     <td className="border-b border-slate-100 px-3 py-2">
-                      <div className="h-1.5 w-full min-w-[60px] rounded-full bg-blue-100">
+                      <div className="h-1.5 w-full max-w-[140px] overflow-hidden rounded-full bg-blue-100">
                         <div className="h-1.5 rounded-full bg-blue-800"
-                          style={{ width: `${((r.nilai ?? 0) / nilaiMaks) * 100}%` }} />
+                          style={{ width: `${Math.min(100, ((r.nilai ?? 0) / nilaiMaks) * 100)}%` }} />
                       </div>
                     </td>
                     <td className="border-b border-slate-100 px-3 py-2 text-slate-500">{r.tahun_data ?? r.periode}</td>
@@ -641,6 +641,11 @@ function PetaSebaran({
   const nilaiAda = Object.values(nilai).filter((v) => Number.isFinite(v));
   const maks = nilaiAda.length ? Math.max(...nilaiAda) : 1;
   const min = nilaiAda.length ? Math.min(...nilaiAda) : 0;
+  // nilai unik terurut naik → dasar pewarnaan berbasis PERINGKAT
+  // (dihitung di dalam komponen peta agar selalu tersedia)
+  const daftarNilai = [...new Set(nilaiAda)].sort((a, b) => a - b);
+  const peringkat = new Map<number, number>();
+  daftarNilai.forEach((v, i) => peringkat.set(v, i));
 
   /* mode Indonesia: gambar batas PROVINSI */
   if (mode === "indonesia") {
@@ -683,11 +688,19 @@ function PetaSebaran({
       {kabUrut.map((k, i) => {
         const v = nilai[kunciPeta(k.nama)];
         const aktif = terpilih && kunciPeta(terpilih) === kunciPeta(k.nama);
-        // warna: makin tinggi makin gelap (skala biru, token MIH)
+        // warna: makin tinggi makin gelap (skala biru, token MIH).
+        // Memakai PERINGKAT (bukan nilai absolut) supaya kontras merata —
+        // nilai absolut membuat wilayah bernilai kecil nyaris tak berwarna
+        // ketika ada satu wilayah yang jauh lebih besar (mis. DKI Jakarta).
         let isi = "#f1f5f9";                       // tanpa data
         if (Number.isFinite(v)) {
-          const rasio = maks === min ? 0.5 : (v - min) / (maks - min);
-          isi = SKALA_BIRU[Math.min(SKALA_BIRU.length - 1, Math.floor(rasio * SKALA_BIRU.length))];
+          // gabungan: peringkat (merata) + skala akar (tetap memperhitungkan besaran)
+          const urut = peringkat.get(v as number) ?? 0;
+          const rPeringkat = daftarNilai.length <= 1 ? 0.5 : urut / (daftarNilai.length - 1);
+          const rAkar = maks === min ? 0.5
+            : Math.sqrt(Math.max(0, ((v as number) - min) / (maks - min)));
+          const rasio = (rPeringkat + rAkar) / 2;
+          isi = SKALA_BIRU[Math.min(SKALA_BIRU.length - 1, Math.round(rasio * (SKALA_BIRU.length - 1)))];
         }
         const diHover = hoverNama && kunciPeta(hoverNama) === kunciPeta(k.nama);
         return (
