@@ -220,6 +220,13 @@ export default function DataEkonomiDaerah() {
     return () => { batal = true; };
   }, [sorot, perbandingan]);
 
+  /* ── kode wilayah aktif (untuk panel AI & detail provinsi) ── */
+  const kodeProvinsiAktif = useMemo(
+    () => (petaProvinsi[kunciPeta(provinsi)] ?? "").slice(0, 4),
+    [petaProvinsi, provinsi],
+  );
+  const kodeAktif = level === "indonesia" ? "9999" : kodeProvinsiAktif;
+
   /* ── data yang ditampilkan tabel (dipakai ringkas, KPI, bar & peta) ── */
   const sumber = useMemo(() => {
     // level Indonesia → ringkasan antar provinsi; level provinsi → antar kabupaten
@@ -362,24 +369,6 @@ export default function DataEkonomiDaerah() {
           satuan={level === "indonesia" ? "provinsi" : "kabupaten/kota"} />
       </div>
 
-      {/* grafik tren — default INDONESIA, ikut provinsi yang diklik */}
-      <div className="mt-4 rounded-[22px] border border-slate-200 bg-white p-5">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-extrabold text-slate-600">
-            Tren {LABEL[indikator]} — {level === "provinsi" ? provinsi : "Indonesia"}
-            <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-              {mode}
-            </span>
-          </h2>
-          {benchmark?.garis_tren && benchmark.nilai !== null && (
-            <span className="text-[11px] font-semibold text-slate-500">
-              ┈ garis putus-putus = nasional ({fmt(benchmark.nilai)})
-            </span>
-          )}
-        </div>
-        <GrafikTren titik={tren} benchmark={benchmark} />
-      </div>
-
       {/* tata letak 2 kolom: kiri = peta + rincian, kanan = tabel (scroll sendiri) */}
       <div className="mt-4 grid gap-5 lg:grid-cols-[1.45fr_1fr]">
         {/* ── kolom kiri ── */}
@@ -426,7 +415,7 @@ export default function DataEkonomiDaerah() {
             terpilih={sorot}
             onPilih={setSorot}
             onHover={setHover}
-            mode={level}
+            mode={perbandingan.length > 0 ? level : "indonesia"}
             onKlikProvinsi={(nama) => {
               // nama dari peta bisa berbeda dari nama BPS → samakan dulu
               const keBps = ALIAS_BPS[nama.toLowerCase().trim()] ?? nama;
@@ -566,6 +555,12 @@ export default function DataEkonomiDaerah() {
             : ""}
         </h2>
         {galat && <p className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-600">{galat}</p>}
+        {level === "provinsi" && !memuat && perbandingan.length === 0 && (
+          <p className="mb-3 rounded-xl bg-blue-50 p-3 text-[12.5px] leading-relaxed text-blue-900">
+            Data tingkat kabupaten/kota tidak tersedia untuk indikator ini.
+            Menampilkan profil lengkap {rapikanNama(provinsi)} di bawah.
+          </p>
+        )}
         {memuat ? (
           <p className="text-sm text-slate-500">Memuat data…</p>
         ) : level === "provinsi" && HANYA_PROVINSI.has(indikator) ? (
@@ -652,6 +647,41 @@ export default function DataEkonomiDaerah() {
         </p>
         </div>
       </div>
+
+      {/* ═══ BAGIAN 2: grid bawah — kiri grafik tren, kanan Ringkasan AI ═══ */}
+      <div className="mt-5 grid gap-5 lg:grid-cols-[1.35fr_1fr]">
+        {/* ── kiri: grafik tren ── */}
+        <div className="rounded-[22px] border border-slate-200 bg-white p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-extrabold text-slate-600">
+              Tren {LABEL[indikator]} — {level === "provinsi" ? rapikanNama(provinsi) : "Indonesia"}
+              <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                {mode}
+              </span>
+            </h2>
+            {benchmark?.garis_tren && benchmark.nilai !== null && (
+              <span className="text-[11px] font-semibold text-slate-500">
+                ┈ garis putus-putus = nasional ({fmt(benchmark.nilai)})
+              </span>
+            )}
+          </div>
+          <GrafikTren titik={tren} benchmark={benchmark} />
+        </div>
+
+        {/* ── kanan: Ringkasan AI ── */}
+        <PanelRingkasanAI
+          regionKode={kodeAktif}
+          regionNama={level === "provinsi" ? rapikanNama(provinsi) : "Indonesia"}
+          indikator={indikator}
+          sektor={sektor}
+          mode={mode}
+        />
+      </div>
+
+      {/* ═══ BAGIAN 3: Panel Detail Lengkap Provinsi (muncul saat provinsi diklik) ═══ */}
+      {level === "provinsi" && provinsi && (
+        <PanelDetailProvinsi kode={kodeProvinsiAktif} nama={rapikanNama(provinsi)} />
+      )}
     </div>
   );
 }
@@ -1071,3 +1101,184 @@ function kunciPeta(s: string): string {
     .replace(/^kab\.\s*/i, "")
     .replace(/[^a-z0-9]/g, "");     // buang tanda baca DAN spasi
 }                                   // ('Gunung Kidul' = 'Gunungkidul')
+
+/* ═══════════════════════════════════════════════════════════════════════
+   BAGIAN 4 — Panel Ringkasan AI (angka nyata dari PostgreSQL, cache 24 jam)
+   ═══════════════════════════════════════════════════════════════════════ */
+function PanelRingkasanAI({
+  regionKode, regionNama, indikator, sektor, mode,
+}: {
+  regionKode: string; regionNama: string; indikator: string; sektor: string; mode: string;
+}) {
+  const [teks, setTeks] = useState("");
+  const [memuat, setMemuat] = useState(true);
+  const [meta, setMeta] = useState<{ sumber?: string; cached?: boolean; data_fetched_at?: string }>({});
+  const [galat, setGalat] = useState("");
+
+  const ambil = (refresh = false) => {
+    setMemuat(true); setGalat("");
+    fetch("/api/ekonomi-bps/ai-summary", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        region_code: regionKode, indicator: indikator,
+        sector_id: Number(sektor) || 2022, mode, refresh,
+      }),
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        setTeks(d.ringkasan ?? "");
+        setMeta({ sumber: d.sumber, cached: d.cached, data_fetched_at: d.data_fetched_at });
+        if (d.galat) setGalat(String(d.galat));
+      })
+      .catch((e) => setGalat(String(e)))
+      .finally(() => setMemuat(false));
+  };
+
+  useEffect(() => { ambil(false); /* eslint-disable-next-line */ }, [regionKode, indikator, sektor, mode]);
+
+  const tglSync = meta.data_fetched_at ? new Date(meta.data_fetched_at).toLocaleDateString("id-ID") : "—";
+
+  return (
+    <div className="flex flex-col rounded-[22px] border border-slate-200 bg-white p-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-extrabold text-slate-600">
+          Ringkasan AI — {regionNama}
+          {meta.cached && (
+            <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-500">
+              tersimpan
+            </span>
+          )}
+        </h2>
+        <button onClick={() => ambil(true)} disabled={memuat}
+          className="rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50">
+          ⟳ Buat Ulang
+        </button>
+      </div>
+
+      {memuat ? (
+        <div className="space-y-2">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="h-4 animate-pulse rounded bg-slate-100"
+              style={{ width: `${90 - i * 12}%` }} />
+          ))}
+          <p className="pt-1 text-[11px] text-slate-400">Menyusun ringkasan dari data BPS…</p>
+        </div>
+      ) : galat ? (
+        <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-700">{galat}</p>
+      ) : (
+        <div className="max-h-[420px] flex-1 overflow-y-auto whitespace-pre-wrap text-[13px] leading-relaxed text-slate-700">
+          {teks}
+        </div>
+      )}
+
+      <div className="mt-4 border-t border-slate-100 pt-3">
+        <p className="text-[10.5px] leading-relaxed text-slate-400">
+          Disusun dari data BPS (sync: {tglSync}) · Hanya untuk analisis pendukung.
+        </p>
+        <a
+          href={`/playground?wilayah=${encodeURIComponent(regionNama)}&indikator=${encodeURIComponent(indikator)}&kode=${regionKode}`}
+          className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-blue-950 px-3 py-1.5 text-[11.5px] font-bold text-white transition hover:bg-blue-900">
+          Tanya lebih lanjut di Agen AI →
+        </a>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   BAGIAN 3 — Panel Detail Lengkap Provinsi (semua indikator + Top 5 sektor)
+   ═══════════════════════════════════════════════════════════════════════ */
+function PanelDetailProvinsi({ kode, nama }: { kode: string; nama: string }) {
+  const [d, setD] = useState<{
+    nama?: string; indikator?: Record<string, unknown>[]; top5_sektor?: Record<string, unknown>[];
+    total_pdrb?: number | null;
+  } | null>(null);
+  const [memuat, setMemuat] = useState(true);
+
+  useEffect(() => {
+    if (!kode) return;
+    setMemuat(true);
+    fetch(`/api/ekonomi-bps/provinsi/${kode}/ringkasan`)
+      .then((r) => r.json())
+      .then(setD)
+      .catch(() => setD(null))
+      .finally(() => setMemuat(false));
+  }, [kode]);
+
+  if (!kode) return null;
+
+  const ind = (d?.indikator ?? []) as Record<string, unknown>[];
+  const top5 = (d?.top5_sektor ?? []) as Record<string, unknown>[];
+  const total = Number(d?.total_pdrb ?? 0);
+  const maksTop = top5.length ? Math.max(...top5.map((x) => Number(x.value))) : 0;
+
+  return (
+    <div className="mt-5 rounded-[22px] border border-slate-200 bg-white p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-extrabold text-slate-600">
+          Profil Lengkap — {rapikanNama(String(d?.nama ?? nama))}
+        </h2>
+        <span className="text-[11px] font-semibold text-slate-400">
+          semua indikator tersedia · peringkat nasional
+        </span>
+      </div>
+
+      {memuat ? (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+            <div key={i} className="h-20 animate-pulse rounded-2xl bg-slate-100" />
+          ))}
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {ind.map((x, i) => (
+              <div key={i} className="rounded-2xl border border-slate-200 px-4 py-3">
+                <p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
+                  {String(x.label)}
+                </p>
+                <p className="mt-1 text-lg font-extrabold leading-tight text-blue-950">
+                  {Number(x.value).toLocaleString("id-ID", { maximumFractionDigits: 2 })}
+                </p>
+                <p className="text-[11px] font-semibold text-slate-500">{String(x.unit)}</p>
+                <p className="mt-1 text-[10.5px] font-bold text-slate-400">
+                  #{String(x.rank_nasional)} dari {String(x.total_provinsi)} provinsi · {String(x.year)}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          {top5.length > 0 && (
+            <div className="mt-5">
+              <h3 className="mb-2 text-[12px] font-extrabold uppercase tracking-wide text-slate-500">
+                Top 5 Sektor PDRB (lapangan usaha)
+              </h3>
+              <div className="space-y-2">
+                {top5.map((s, i) => {
+                  const v = Number(s.value);
+                  const pct = maksTop > 0 ? (v / maksTop) * 100 : 0;
+                  const porsi = total > 0 ? (v / total) * 100 : 0;
+                  return (
+                    <div key={i}>
+                      <div className="mb-1 flex items-center justify-between text-[11.5px]">
+                        <span className="font-semibold text-slate-700">{String(s.label)}</span>
+                        <span className="font-bold text-slate-600">
+                          {v.toLocaleString("id-ID", { maximumFractionDigits: 2 })}
+                          <span className="ml-2 font-semibold text-slate-400">{porsi.toFixed(1)}%</span>
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                        <div className="h-full rounded-full bg-blue-600" style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

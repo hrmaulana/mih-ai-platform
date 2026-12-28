@@ -542,3 +542,362 @@ ekonomiBpsRoutes.get("/tren", async (req, res) => {
 
   res.json({ kode, indikator: ind2, mode, satuan: "Miliar Rupiah", titik });
 });
+
+/* ═══════════════════════════════════════════════════════════════════════
+   BAGIAN 3 — Ringkasan lengkap satu provinsi (snapshot semua indikator)
+   GET /api/ekonomi-bps/provinsi/:kode/ringkasan
+   :kode = kode provinsi 4 digit (3100, 6500, …)
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/** daftar indikator provinsi yang disertakan pada ringkasan */
+const INDIKATOR_RINGKASAN: { kode: string; label: string; sektor: number; unit: string }[] = [
+  { kode: "pdrb_triwulanan_adhb", label: "PDRB Triwulanan (ADHB)", sektor: 2022, unit: "Miliar Rupiah" },
+  { kode: "pdrb_triwulanan_adhk", label: "PDRB Triwulanan (ADHK)", sektor: 2022, unit: "Miliar Rupiah" },
+  { kode: "pdrb_tahunan_prov",    label: "PDRB Tahunan",           sektor: 530,  unit: "Miliar Rupiah" },
+  { kode: "kemiskinan_p0_prov",   label: "Kemiskinan (P0)",        sektor: 434,  unit: "Persen" },
+  { kode: "tpt_prov",             label: "TPT",                    sektor: 0,    unit: "Persen" },
+  { kode: "gini_rasio_prov",      label: "Gini Rasio",             sektor: 189,  unit: "Indeks" },
+  { kode: "ipm_prov",             label: "IPM",                    sektor: 0,    unit: "Indeks" },
+  { kode: "inflasi_yoy_prov",     label: "Inflasi (YoY)",          sektor: 0,    unit: "Persen" },
+  { kode: "penduduk_prov",        label: "Penduduk",               sektor: 585,  unit: "Jiwa" },
+  { kode: "kepadatan_prov",       label: "Kepadatan Penduduk",     sektor: 0,    unit: "Jiwa/km2" },
+];
+
+ekonomiBpsRoutes.get("/provinsi/:kode/ringkasan", async (req, res) => {
+  const kode = String(req.params.kode);
+  const indikatorAktif = String(req.query.indikator ?? "");
+
+  try {
+    const hasil: Record<string, unknown>[] = [];
+
+    for (const ind of INDIKATOR_RINGKASAN) {
+      // ambil nilai terbaru provinsi ini + peringkat nasional
+      const q = await pool.query(
+        `WITH terbaru AS (
+           SELECT DISTINCT ON (v.region_code) v.region_code, v.value, v.year, v.quarter_id, v.fetched_at,
+                  rg.level
+             FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+             JOIN bps_regions rg ON rg.code = v.region_code
+            WHERE m.kode = $1 AND v.sector_id = $2
+            ORDER BY v.region_code, v.year DESC, v.quarter_id DESC
+         )
+         SELECT t.value, t.year, t.quarter_id, t.fetched_at,
+                rg.name AS nama, rg.level,
+                (SELECT count(*) FROM terbaru WHERE level = 'prov') AS total_provinsi,
+                (SELECT count(*) FROM terbaru t2 WHERE t2.value > t.value AND t2.level = 'prov') + 1 AS rank_nasional,
+                (SELECT t3.value FROM terbaru t3 WHERE t3.region_code = '9999') AS nilai_nasional
+           FROM terbaru t JOIN bps_regions rg ON rg.code = t.region_code
+          WHERE t.region_code = $3`,
+        [ind.kode, ind.sektor, kode],
+      );
+      const r0 = q.rows[0];
+      if (!r0) continue;
+      hasil.push({
+        var_id: ind.kode,
+        label: ind.label,
+        value: angka(r0.value),
+        unit: ind.unit,
+        year: r0.year,
+        quarter_id: r0.quarter_id,
+        rank_nasional: Number(r0.rank_nasional),
+        total_provinsi: Number(r0.total_provinsi),
+        nilai_nasional: r0.nilai_nasional === null ? null : angka(r0.nilai_nasional),
+        fetched_at: r0.fetched_at,
+      });
+    }
+
+    // Top 5 sektor lapangan usaha (PDRB ADHB triwulanan, sektor selain TOTAL)
+    const qSektor = await pool.query(
+      `WITH terbaru AS (
+         SELECT DISTINCT ON (v.sector_id) v.sector_id, v.value, v.year, v.quarter_id
+           FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+          WHERE m.kode = 'pdrb_triwulanan_adhb' AND v.region_code = $1
+            AND v.quarter_id IN (31,32,33,34)
+          ORDER BY v.sector_id, v.year DESC, v.quarter_id DESC
+       )
+       SELECT t.value, t.year, t.quarter_id, s.sector_id, s.label, s.code
+         FROM terbaru t LEFT JOIN bps_sectors s ON s.sector_id = t.sector_id
+        WHERE t.sector_id <> 2022
+        ORDER BY t.value DESC
+        LIMIT 5`,
+      [kode],
+    );
+    const top5 = qSektor.rows.map((x) => ({
+      sector_id: x.sector_id,
+      kode: x.code ?? null,
+      label: x.label ?? `Sektor ${x.sector_id}`,
+      value: angka(x.value),
+      year: x.year,
+      quarter_id: x.quarter_id,
+    }));
+
+    // total PDRB (sektor 2022) untuk menghitung porsi top5
+    const qTotal = await pool.query(
+      `SELECT v.value, v.year, v.quarter_id
+         FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+        WHERE m.kode = 'pdrb_triwulanan_adhb' AND v.region_code = $1 AND v.sector_id = 2022
+        ORDER BY v.year DESC, v.quarter_id DESC LIMIT 1`,
+      [kode],
+    );
+    const totalPdrb = qTotal.rows[0] ? angka(qTotal.rows[0].value) : null;
+
+    const prov = await pool.query(
+      `SELECT code, name, province_code FROM bps_regions WHERE code = $1`,
+      [kode],
+    );
+
+    res.json({
+      kode,
+      nama: prov.rows[0]?.name ?? kode,
+      province_code: prov.rows[0]?.province_code ?? kode.slice(0, 2),
+      indikator: hasil,
+      top5_sektor: top5,
+      total_pdrb: totalPdrb,
+      has_kab_data: ["pdrb_triwulanan_adhb", "pdrb_triwulanan_adhk", "kemiskinan_p0_kab", "tpt_kab", "ipm_kab"]
+        .includes(indikatorAktif),
+      generated_at: new Date().toISOString(),
+    });
+  } catch (e) {
+    res.status(500).json({ galat: String(e) });
+  }
+});
+
+/* ═══════════════════════════════════════════════════════════════════════
+   BAGIAN 4 — Ringkasan AI berbasis data PostgreSQL (tanpa mengarang angka)
+   POST /api/ekonomi-bps/ai-summary
+   Body: { region_code, indicator, sector_id, mode, refresh? }
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/** susun ringkasan deterministik dari angka (fallback bila LLM gagal) */
+function ringkasanTemplate(f: Record<string, unknown>): string {
+  const nama = String(f.nama ?? "Wilayah");
+  const ind = (f.indikator as Record<string, unknown>[]) ?? [];
+  const top5 = (f.top5_sektor as Record<string, unknown>[]) ?? [];
+  const tren = (f.tren as Record<string, unknown>[]) ?? [];
+  const pdrb = ind.find((x) => x.var_id === "pdrb_triwulanan_adhb");
+  const kem = ind.find((x) => x.var_id === "kemiskinan_p0_prov");
+  const tpt = ind.find((x) => x.var_id === "tpt_prov");
+  const ipm = ind.find((x) => x.var_id === "ipm_prov");
+
+  const baris: string[] = [];
+  baris.push(`**Highlight Utama**`);
+  if (pdrb) {
+    baris.push(
+      `- PDRB triwulanan ${nama} mencapai ${Number(pdrb.value).toLocaleString("id-ID")} miliar rupiah` +
+        (pdrb.rank_nasional ? ` (peringkat ${pdrb.rank_nasional} dari ${pdrb.total_provinsi} provinsi)` : "") +
+        ` pada ${pdrb.year}.`,
+    );
+  }
+  if (kem) baris.push(`- Tingkat kemiskinan (P0) ${Number(kem.value).toFixed(2)} persen pada ${kem.year}.`);
+  if (tpt) baris.push(`- Tingkat Pengangguran Terbuka ${Number(tpt.value).toFixed(2)} persen pada ${tpt.year}.`);
+  if (ipm) baris.push(`- Indeks Pembangunan Manusia ${Number(ipm.value).toFixed(2)} pada ${ipm.year}.`);
+
+  baris.push(`\n**Arah Tren & Sektor Pendorong**`);
+  if (tren.length >= 2) {
+    const a = tren[tren.length - 2], b = tren[tren.length - 1];
+    const d = Number(b.nilai) - Number(a.nilai);
+    const pct = Number(a.nilai) ? (d / Number(a.nilai)) * 100 : 0;
+    baris.push(
+      `- Dibanding periode sebelumnya (${a.periode}), nilai ${d >= 0 ? "naik" : "turun"} ` +
+        `${Math.abs(pct).toFixed(2)} persen menjadi ${Number(b.nilai).toLocaleString("id-ID")} pada ${b.periode}.`,
+    );
+  }
+  if (top5.length) {
+    baris.push(`- Tiga sektor terbesar: ${top5.slice(0, 3).map((s) => `${s.label} (${Number(s.value).toLocaleString("id-ID")})`).join(", ")}.`);
+  }
+
+  baris.push(`\n**Catatan**`);
+  baris.push(
+    f.perpustakaan_data
+      ? `- Data perpustakaan tersedia sebagai konteks pendukung.`
+      : `- Data perpustakaan belum tersedia; ringkasan ini murni dari indikator ekonomi BPS.`,
+  );
+  return baris.join("\n");
+}
+
+ekonomiBpsRoutes.post("/ai-summary", async (req, res) => {
+  const region_code = String(req.body?.region_code ?? "9999");
+  const indicator = String(req.body?.indicator ?? "pdrb_triwulanan_adhb");
+  const sector_id = Number(req.body?.sector_id ?? 2022);
+  const mode = String(req.body?.mode ?? "triwulanan");
+  const refresh = Boolean(req.body?.refresh);
+
+  try {
+    /* ── 1. kumpulkan FAKTA dari PostgreSQL ── */
+    const namaQ = await pool.query(`SELECT name FROM bps_regions WHERE code = $1`, [region_code]);
+    const nama = namaQ.rows[0]?.name ?? (region_code === "9999" ? "Indonesia" : region_code);
+
+    let indikator: Record<string, unknown>[] = [];
+    if (region_code === "9999") {
+      // agregat nasional: rata-rata/penjumlahan dari 38 provinsi
+      const q = await pool.query(
+        `WITH terbaru AS (
+           SELECT DISTINCT ON (m.kode, v.region_code) m.kode, v.region_code, v.value, v.year, v.quarter_id, v.fetched_at
+             FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+             JOIN bps_regions rg ON rg.code = v.region_code
+            WHERE rg.level = 'prov' AND v.sector_id IN (0, 2022, 434, 189, 585, 530)
+            ORDER BY m.kode, v.region_code, v.year DESC, v.quarter_id DESC
+         )
+         SELECT kode, count(*) AS total_provinsi,
+                avg(value) AS rata, sum(value) AS jumlah, max(year) AS year, max(fetched_at) AS fetched_at
+           FROM terbaru GROUP BY kode`,
+      );
+      const labelMap: Record<string, string> = {
+        pdrb_triwulanan_adhb: "PDRB Triwulanan (ADHB)",
+        pdrb_tahunan_prov: "PDRB Tahunan",
+        kemiskinan_p0_prov: "Kemiskinan (P0)",
+        tpt_prov: "TPT", gini_rasio_prov: "Gini Rasio",
+        ipm_prov: "IPM", inflasi_yoy_prov: "Inflasi (YoY)",
+        penduduk_prov: "Penduduk", kepadatan_prov: "Kepadatan Penduduk",
+      };
+      indikator = q.rows.map((x) => ({
+        var_id: x.kode,
+        label: labelMap[x.kode] ?? x.kode,
+        value: x.kode.startsWith("pdrb") || x.kode === "penduduk_prov" ? angka(x.jumlah) : angka(x.rata),
+        year: x.year,
+        total_provinsi: Number(x.total_provinsi),
+        fetched_at: x.fetched_at,
+      }));
+    } else {
+      const rk = await fetch(`http://127.0.0.1:${process.env.PORT ?? 8080}/api/ekonomi-bps/provinsi/${region_code}/ringkasan?indikator=${indicator}`, {
+        headers: { "x-internal": "1" },
+      }).then((x) => x.json()).catch(() => null);
+      indikator = (rk?.indikator as Record<string, unknown>[]) ?? [];
+    }
+
+    // tren indikator aktif
+    const qTren = await pool.query(
+      `SELECT v.year, v.quarter_id, v.value
+         FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+        WHERE m.kode = $1 AND v.region_code = $2 AND v.sector_id = $3
+          AND v.quarter_id = 0
+        ORDER BY v.year DESC LIMIT 6`,
+      [indicator, region_code, sector_id],
+    );
+    let tren = qTren.rows.reverse().map((x) => ({ periode: String(x.year), nilai: angka(x.value) }));
+    if (!tren.length) {
+      const qTren2 = await pool.query(
+        `SELECT v.year, v.quarter_id, v.value
+           FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+          WHERE m.kode = $1 AND v.region_code = $2 AND v.sector_id = $3
+            AND v.quarter_id IN (31,32,33,34)
+          ORDER BY v.year DESC, v.quarter_id DESC LIMIT 8`,
+        [indicator, region_code, sector_id],
+      );
+      tren = qTren2.rows.reverse().map((x) => ({
+        periode: `${x.year} ${labelPeriode(x.quarter_id)}`,
+        nilai: angka(x.value),
+      }));
+    }
+
+    const fakta: Record<string, unknown> = {
+      wilayah: nama,
+      region_code,
+      indicator,
+      sector_id,
+      mode,
+      indikator,
+      tren,
+      top5_sektor: [],
+      perpustakaan_data: null,   // tabel perpustakaan belum tersedia → jangan mengarang
+    };
+
+    const fetchedAt = new Date().toISOString();
+
+    /* ── 2. cache 24 jam ── */
+    if (!refresh) {
+      const c = await pool.query(
+        `SELECT ringkasan, sumber, model, generated_at, data_fetched_at
+           FROM ai_region_summaries
+          WHERE region_code = $1 AND indicator = $2 AND sector_id = $3 AND mode = $4
+            AND generated_at > now() - interval '24 hours'
+          ORDER BY generated_at DESC LIMIT 1`,
+        [region_code, indicator, sector_id, mode],
+      );
+      if (c.rows.length) {
+        return res.json({
+          ringkasan: c.rows[0].ringkasan,
+          sumber: c.rows[0].sumber,
+          model: c.rows[0].model,
+          cached: true,
+          generated_at: c.rows[0].generated_at,
+          data_fetched_at: c.rows[0].data_fetched_at,
+          fakta,
+        });
+      }
+    }
+
+    /* ── 3. minta LLM (system prompt ketat) ── */
+    let ringkasan = "";
+    let sumber = "template";
+    let model: string | null = null;
+    const key = process.env.OPENROUTER_API_KEY ?? process.env.OPENAI_API_KEY ?? "";
+
+    if (key) {
+      try {
+        const sys = [
+          "Anda analis ekonomi daerah di Kedeputian Bidang Makro, Bappenas.",
+          "Susun ringkasan briefing eksekutif berbahasa Indonesia yang ringkas dan profesional.",
+          "WAJIB memakai format 3 bagian: (a) Highlight Utama (2-3 poin),",
+          "(b) Arah Tren & Sektor Pendorong (1-2 kalimat), (c) Catatan / Keterkaitan Perpustakaan.",
+          "ATURAN KERAS: HANYA gunakan angka yang ada di JSON input.",
+          "JANGAN mengarang atau memperkirakan angka yang tidak diberikan.",
+        ].join(" ");
+        const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+          body: JSON.stringify({
+            model: process.env.NEWS_OPENROUTER_MODEL ?? "openai/gpt-4o-mini",
+            messages: [
+              { role: "system", content: sys },
+              { role: "user", content: `Berikut fakta dari basis data:\n${JSON.stringify(fakta, null, 2)}` },
+            ],
+            temperature: 0.2,
+            max_tokens: 700,
+          }),
+          signal: AbortSignal.timeout(25000),
+        });
+        if (r.ok) {
+          const j = await r.json();
+          const t = j?.choices?.[0]?.message?.content;
+          if (t && String(t).trim().length > 40) {
+            ringkasan = String(t).trim();
+            sumber = "llm";
+            model = j?.model ?? null;
+          }
+        }
+      } catch {
+        /* fallback di bawah */
+      }
+    }
+
+    /* ── 4. fallback deterministik (bukan error) ── */
+    if (!ringkasan) ringkasan = ringkasanTemplate(fakta);
+
+    /* ── 5. simpan cache ── */
+    try {
+      await pool.query(
+        `INSERT INTO ai_region_summaries
+           (region_code, region_name, indicator, sector_id, mode, ringkasan, model, sumber, fakta, data_fetched_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         ON CONFLICT (region_code, indicator, sector_id, mode, data_fetched_at) DO UPDATE
+           SET ringkasan = EXCLUDED.ringkasan, generated_at = now()`,
+        [region_code, nama, indicator, sector_id, mode, ringkasan, model, sumber, JSON.stringify(fakta), fetchedAt],
+      );
+    } catch {
+      /* cache gagal tidak boleh menggagalkan respons */
+    }
+
+    res.json({
+      ringkasan,
+      sumber,
+      model,
+      cached: false,
+      generated_at: new Date().toISOString(),
+      data_fetched_at: fetchedAt,
+      fakta,
+    });
+  } catch (e) {
+    res.status(500).json({ galat: String(e) });
+  }
+});
