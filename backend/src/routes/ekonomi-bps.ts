@@ -87,8 +87,18 @@ function angka(v: unknown): number | null {
  * Lain  → sector_id yang tersedia (mis. kemiskinan memakai 432/433/434 untuk
  *         P0/P1/P2, bukan 0)
  */
+/** sector_id default untuk indikator yang rinciannya bukan 0 */
+const SEKTOR_DEFAULT: Record<string, number> = {
+  pdrb_tahunan_prov: 530,        // 286: 530 ADHB / 531 ADHK
+  pdrb_tahunan_adhk_prov: 531,
+  penduduk_prov: 585,            // 2781: 583 L / 584 P / 585 Jumlah
+  kemiskinan_p0_prov: 434,       // 192: 434 Jumlah
+  tpt_prov: 0,
+  tpt_kab: 585,                  // 2824: 585 Jumlah
+};
+
 async function periodeTerbaru(kode: string, sektorDiminta: number | null = null) {
-  const sektor = sektorDiminta ?? (kode.startsWith("pdrb") ? 2022 : null);
+  const sektor = sektorDiminta ?? SEKTOR_DEFAULT[kode] ?? (kode.startsWith("pdrb") ? 2022 : null);
   const r = await pool.query<{ year: number; quarter_id: number; sector_id: number }>(
     `SELECT v.year, v.quarter_id, v.sector_id
        FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
@@ -249,6 +259,43 @@ ekonomiBpsRoutes.get("/perbandingan", async (req, res) => {
   });
 });
 
+/**
+ * GET /api/ekonomi-bps/benchmark?indikator=&kategori=
+ * Nilai NASIONAL (kode 9999) sebagai pembanding — dipakai badge & garis tren.
+ * TIDAK ikut peta/ranking/KPI.
+ */
+ekonomiBpsRoutes.get("/benchmark", async (req, res) => {
+  const kode = String(req.query.indikator ?? "");
+  const kategori = req.query.kategori ? Number(req.query.kategori) : null;
+  const sektor = kategori ?? SEKTOR_DEFAULT[kode] ?? (kode.startsWith("pdrb") ? 2022 : 0);
+  const r = await pool.query(
+    `SELECT v.value AS nilai, v.year AS tahun_data, v.quarter_id AS triwulan,
+            m.satuan, m.kategori
+       FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+      WHERE m.kode = $1 AND v.region_code = '9999' AND v.sector_id = $2
+      ORDER BY v.year DESC, v.quarter_id DESC
+      LIMIT 1`,
+    [kode, sektor],
+  );
+  if (!r.rows.length) return res.json({ indikator: kode, nasional: null });
+  const x = r.rows[0];
+  const satuan = x.satuan as string;
+  const nominal = /rupiah|jiwa|orang|km/i.test(satuan);
+  res.json({
+    indikator: kode,
+    label: LABEL[kode] ?? kode,
+    nasional: {
+      nilai: angka(x.nilai),
+      satuan,
+      kategori: x.kategori,
+      tahun: x.tahun_data,
+      periode: [x.tahun_data, labelPeriode(x.triwulan as number)].filter(Boolean).join(" - "),
+      // nominal besar (PDRB/penduduk) → badge saja, tanpa garis rujukan
+      garis_tren: !nominal,
+    },
+  });
+});
+
 /** GET /api/ekonomi-bps/daftar-provinsi — provinsi yang ada datanya */
 ekonomiBpsRoutes.get("/daftar-provinsi", async (_req, res) => {
   const r = await pool.query(
@@ -347,20 +394,35 @@ ekonomiBpsRoutes.get("/rincian", async (req, res) => {
 
 /** GET /api/ekonomi-bps/tren?kode=&indikator= — deret waktu */
 ekonomiBpsRoutes.get("/tren", async (req, res) => {
-  const kode = String(req.query.kode ?? "");
-  const ind = String(req.query.indikator ?? "pdrb_triwulanan_adhb_kab");
+  const kode = String(req.query.kode ?? "9999");
+  const ind = String(req.query.indikator ?? "pdrb_triwulanan_adhb");
+  const mode = String(req.query.mode ?? "triwulanan");   // triwulanan | tahunan
+  const kategori = req.query.kategori ? Number(req.query.kategori) : null;
+  const sektor = kategori ?? SEKTOR_DEFAULT[ind] ?? (ind.startsWith("pdrb") ? 2022 : 0);
+
+  // mode tahunan → pakai var tahunan (286) bila tersedia; triwulanan → var triwulan
+  const ind2 = mode === "tahunan" && ind.startsWith("pdrb")
+    ? "pdrb_tahunan_prov"
+    : ind;
+  const sektor2 = mode === "tahunan" && ind.startsWith("pdrb") ? 530 : sektor;
+
   const r = await pool.query(
     `SELECT v.year, v.quarter_id, v.value
        FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
-      WHERE v.region_code = $1 AND m.kode = $2 AND v.sector_id = 2022
+      WHERE v.region_code = $1 AND m.kode = $2 AND v.sector_id = $3
       ORDER BY v.year, v.quarter_id`,
-    [kode, ind],
+    [kode, ind2, sektor2],
   );
-  res.json({
-    kode, indikator: ind,
-    titik: r.rows.map((x) => ({
-      periode: `${x.year}-${TRIWULAN[x.quarter_id as number] ?? ""}`,
-      nilai: angka(x.value),
-    })),
-  });
+
+  // gabung per tahun bila mode tahunan (triwulan dijumlahkan/diambil totalnya)
+  const titik = r.rows.map((x) => ({
+    tahun: x.year,
+    triwulan: x.quarter_id,
+    periode: mode === "tahunan"
+      ? String(x.year)
+      : [x.year, labelPeriode(x.quarter_id as number)].filter(Boolean).join(" "),
+    nilai: angka(x.value),
+  }));
+
+  res.json({ kode, indikator: ind2, mode, satuan: "Miliar Rupiah", titik });
 });

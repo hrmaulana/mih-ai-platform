@@ -54,7 +54,13 @@ KATALOG = {
     # 8 var hasil verifikasi — TANPA filter turvar/turth
     "pdrb_tahunan_prov": dict(
         var=286, level="prov", kategori="pdrb", satuan="Miliar Rupiah",
-        label="PDRB Tahunan (Provinsi)", pilih_turvar=[530, 531], pilih_turth=[0]),
+        label="PDRB Tahunan ADHB (Provinsi)",
+        # turvar 530 = ADHB, 531 = ADHK; turth 0 = total tahunan
+        pilih_turvar=[530], pilih_turth=[0]),
+    "pdrb_tahunan_adhk_prov": dict(
+        var=286, level="prov", kategori="pdrb", satuan="Miliar Rupiah",
+        label="PDRB Tahunan ADHK (Provinsi)",
+        pilih_turvar=[531], pilih_turth=[0]),
     "tpt_prov": dict(
         var=543, level="prov", kategori="ketenagakerjaan", satuan="Persen",
         label="Tingkat Pengangguran Terbuka (Provinsi)",
@@ -96,7 +102,9 @@ KATALOG = {
         label="Gini Rasio (Provinsi)", pilih_turvar=None),
     "penduduk_prov": dict(
         var=2781, level="prov", kategori="kependudukan", satuan="Jiwa",
-        label="Jumlah Penduduk (Provinsi)", pilih_turvar=[0], pilih_turth=[0]),
+        label="Jumlah Penduduk (Provinsi)",
+        # terverifikasi: turvar 583 Laki-Laki / 584 Perempuan / 585 Jumlah, turth 0
+        pilih_turvar=[585], pilih_turth=[0]),
 }
 
 # 17 lapangan usaha + TOTAL (turvar BPS)
@@ -235,13 +243,14 @@ def urai(d: dict, var: int) -> list:
                     nw = normalisasi_wilayah(v["val"], v["label"])
                     if not nw["code"].isdigit():
                         continue          # kode tidak sah → buang
-                    if nw["nasional"]:
-                        continue          # total nasional → tidak masuk peta/ranking
+                    # total nasional (9999) TETAP disimpan sebagai BENCHMARK;
+                    # backend yang memisahkannya dari peta/ranking/KPI
                     hasil.append({
-                        "region_code": nw["code"],
-                        "nama_wilayah": nw["name"],
+                        "region_code": "9999" if nw["nasional"] else nw["code"],
+                        "nama_wilayah": "INDONESIA" if nw["nasional"] else nw["name"],
                         "province_code": nw["province_code"],
                         "baris_prov": nw["baris_prov"],
+                        "nasional": nw["nasional"],
                         "turvar": tvn,
                         "sector_id": tvn,
                         "year": thn,
@@ -294,7 +303,9 @@ def baris_agregat(region_code: str, nama: str) -> bool:
 
 
 def jenis_level(kode: str) -> str:
-    """provinsi: 2 digit ('64') atau 4 digit berakhiran '00' ('6400')."""
+    """provinsi: 2/4 digit berakhiran '00' · nasional: 9999 · lainnya: kab."""
+    if kode == "9999":
+        return "nasional"
     return "prov" if len(kode) == 2 or kode.endswith("00") else "kab"
 
 
@@ -431,12 +442,17 @@ def main():
             # disimpan sebagai referensi saja — TIDAK masuk peta/ranking/KPI
             # baris provinsi (kode xx00) HANYA ikut pada indikator level provinsi;
             # pada tabel kab/kota baris itu dibuang (agregat)
+            # nasional (9999) selalu dipisah — dipakai badge & garis tren
+            nasional = [b for b in semua if b.get("nasional")]
+            tanpa_nas = [b for b in semua if not b.get("nasional")]
             if c["level"] == "kab":
-                inti = [b for b in semua if not b["baris_prov"]]
-                agregat = [b for b in semua if b["baris_prov"]]
+                inti = [b for b in tanpa_nas if not b["baris_prov"]]
+                agregat = [b for b in tanpa_nas if b["baris_prov"]]
             else:
-                inti = semua
+                inti = tanpa_nas
                 agregat = []
+            if nasional:
+                print(f"      · {len(nasional)} baris NASIONAL disimpan sebagai benchmark")
             if agregat:
                 print(f"      · {len(agregat)} baris agregat dipisahkan "
                       f"(mis. {agregat[0]['region_code']} {agregat[0]['nama_wilayah']})")
@@ -453,8 +469,8 @@ def main():
             if not a.kering:
                 simpan_sektor(cur)
                 simpan_metrik(cur, kode, c)
-                simpan_master(cur, inti)
-                n = simpan_nilai(cur, var, inti)
+                simpan_master(cur, inti + nasional)
+                n = simpan_nilai(cur, var, inti + nasional)
                 catat(cur, var, c["level"], "ok", n, None, mulai)
                 conn.commit()
                 print(f"      ✓ tersimpan: {n} baris")

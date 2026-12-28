@@ -98,3 +98,8 @@ LEFT JOIN bps_sectors s ON s.sector_id = v.sector_id;
 COMMENT ON TABLE bps_regions     IS 'Wilayah BPS (provinsi & kabupaten/kota) — sumber Web API BPS';
 COMMENT ON TABLE bps_values      IS 'Nilai indikator BPS (ternormalisasi) — di-UPSERT idempoten oleh sync bulanan';
 COMMENT ON TABLE bps_sync_runs   IS 'Log keberhasilan sinkronisasi tiap penarikan';
+
+-- Penyesuaian: level wilayah juga mencakup 'nasional' (baris benchmark 9999)
+ALTER TABLE bps_regions DROP CONSTRAINT IF EXISTS bps_regions_level_check;
+ALTER TABLE bps_regions ADD CONSTRAINT bps_regions_level_check
+  CHECK (level IN ('prov','kab','nasional'));

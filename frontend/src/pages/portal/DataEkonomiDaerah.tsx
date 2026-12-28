@@ -73,6 +73,12 @@ export default function DataEkonomiDaerah() {
   }[]>([]);
   // peta nama provinsi (menurut peta) → kode BPS, untuk kueri ke endpoint
   const [petaProvinsi, setPetaProvinsi] = useState<Record<string, string>>({});
+  // nilai NASIONAL (kode 9999) — dipakai badge & garis tren (BUKAN peta/ranking)
+  const [benchmark, setBenchmark] = useState<{
+    nilai: number | null; satuan: string; periode: string; garis_tren: boolean;
+  } | null>(null);
+  // mode periode: triwulanan (default) atau tahunan
+  const [mode, setMode] = useState<"triwulanan" | "tahunan">("triwulanan");
   const [perbandingan, setPerbandingan] = useState<BarisPerbandingan[]>([]);
   const [memuat, setMemuat] = useState(true);
   const [galat, setGalat] = useState("");
@@ -105,6 +111,28 @@ export default function DataEkonomiDaerah() {
       })
       .catch(() => setAgregatProvinsi([]));
   }, [indikator, sektor]);
+
+  /* ── nilai nasional (benchmark) ── */
+  useEffect(() => {
+    const kat = indikator.startsWith("pdrb_") && sektor ? `&kategori=${encodeURIComponent(sektor)}` : "";
+    fetch(`/api/ekonomi-bps/benchmark?indikator=${indikator}${kat}`)
+      .then((r) => r.json())
+      .then((d) => setBenchmark(d.nasional ?? null))
+      .catch(() => setBenchmark(null));
+  }, [indikator, sektor]);
+
+  /* ── deret waktu (tren) — default INDONESIA, ikut wilayah yang diklik ── */
+  const [tren, setTren] = useState<{ periode: string; nilai: number | null }[]>([]);
+  useEffect(() => {
+    const kodeWilayah = level === "provinsi"
+      ? (petaProvinsi[kunciPeta(provinsi)] ?? "9999")
+      : "9999";
+    const kat = indikator.startsWith("pdrb_") && sektor ? `&kategori=${encodeURIComponent(sektor)}` : "";
+    fetch(`/api/ekonomi-bps/tren?kode=${kodeWilayah}&indikator=${indikator}&mode=${mode}${kat}`)
+      .then((r) => r.json())
+      .then((d) => setTren(d.titik ?? []))
+      .catch(() => setTren([]));
+  }, [indikator, sektor, mode, level, provinsi, petaProvinsi]);
 
   /* ── daftar sektor (khusus PDRB) ── */
   useEffect(() => {
@@ -225,6 +253,17 @@ export default function DataEkonomiDaerah() {
               ))}
             </select>
           )}
+          {/* toggle periode: triwulanan / tahunan */}
+          <div className="flex h-10 items-center rounded-full border border-slate-300 bg-white p-1">
+            {(["triwulanan", "tahunan"] as const).map((m) => (
+              <button key={m} onClick={() => setMode(m)}
+                className={`h-8 rounded-full px-4 text-sm font-bold capitalize transition-colors ${
+                  mode === m ? "bg-blue-900 text-white" : "text-slate-600 hover:bg-slate-50"
+                }`}>
+                {m}
+              </button>
+            ))}
+          </div>
           {/* Provinsi TIDAK memakai dropdown — dipilih dengan klik di peta
               (Indonesia → klik provinsi → kabupaten). */}
           {level === "provinsi" && (
@@ -251,6 +290,24 @@ export default function DataEkonomiDaerah() {
           satuan={level === "indonesia" ? "provinsi" : "kabupaten/kota"} />
       </div>
 
+      {/* grafik tren — default INDONESIA, ikut provinsi yang diklik */}
+      <div className="mt-4 rounded-[22px] border border-slate-200 bg-white p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-extrabold text-slate-600">
+            Tren {LABEL[indikator]} — {level === "provinsi" ? provinsi : "Indonesia"}
+            <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              {mode}
+            </span>
+          </h2>
+          {benchmark?.garis_tren && benchmark.nilai !== null && (
+            <span className="text-[11px] font-semibold text-slate-500">
+              ┈ garis putus-putus = nasional ({fmt(benchmark.nilai)})
+            </span>
+          )}
+        </div>
+        <GrafikTren titik={tren} benchmark={benchmark} />
+      </div>
+
       {/* tata letak 2 kolom: kiri = peta + rincian, kanan = tabel (scroll sendiri) */}
       <div className="mt-4 grid gap-5 lg:grid-cols-[1.45fr_1fr]">
         {/* ── kolom kiri ── */}
@@ -263,12 +320,28 @@ export default function DataEkonomiDaerah() {
             {indikator.startsWith("pdrb_") && sektor ? ` — ${sektor}` : ""}
             {level === "indonesia" ? " — Indonesia (klik provinsi)" : ` — ${provinsi}`}
           </h2>
-          {level === "provinsi" && (
-            <button onClick={() => { setLevel("indonesia"); setSorot(null); }}
-              className="rounded-full border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50">
-              ← Kembali ke Indonesia
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {/* badge benchmark nasional (kode 9999) — terpisah dari peta/ranking */}
+            {benchmark?.nilai !== null && benchmark?.nilai !== undefined && (
+              <span
+                title={`Nilai nasional (benchmark) — ${benchmark.periode}`}
+                className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-900">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-700">Nasional</span>
+                <span className="tabular-nums">
+                  {fmt(benchmark.nilai)} {benchmark.satuan === "Persen" ? "%" : benchmark.satuan === "Indeks" ? "" : ""}
+                </span>
+                {benchmark.periode && (
+                  <span className="text-[10px] font-semibold text-blue-700/80">· {benchmark.periode}</span>
+                )}
+              </span>
+            )}
+            {level === "provinsi" && (
+              <button onClick={() => { setLevel("indonesia"); setSorot(null); }}
+                className="rounded-full border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50">
+                ← Kembali ke Indonesia
+              </button>
+            )}
+          </div>
         </div>
         <div className="overflow-hidden rounded-2xl bg-slate-50">
           <PetaSebaran
@@ -510,10 +583,22 @@ const ALIAS_BPS: Record<string, string> = {
   "bangkabelitung": "Kepulauan Bangka Belitung",
 };
 
+/**
+ * ALIAS nama provinsi: nama di DB (kiri) → nama di peta GeoJSON (kanan).
+ * Dipakai karena penamaan tidak seragam antara BPS dan berkas peta.
+ * Kunci sudah dinormalkan lewat kunciPeta() (huruf kecil, tanpa tanda baca).
+ */
 const ALIAS_PROVINSI_SEMUA: Record<string, string> = {
-  "dki jakarta": "Jakarta Raya",
-  "di yogyakarta": "Yogyakarta",
-  "kepulauan bangka belitung": "Bangka-Belitung",
+  "dki jakarta": "DKI Jakarta",
+  "daerah khusus ibukota jakarta": "DKI Jakarta",
+  "di yogyakarta": "Daerah Istimewa Yogyakarta",
+  "daerah istimewa yogyakarta": "Daerah Istimewa Yogyakarta",
+  "kepulauan bangka belitung": "Kepulauan Bangka Belitung",
+  "kep bangka belitung": "Kepulauan Bangka Belitung",
+  "kepulauan riau": "Kepulauan Riau",
+  "kep riau": "Kepulauan Riau",
+  "papua barat": "Papua Barat",
+  "papua barat daya": "Papua Barat Daya",
 };
 
 const ALIAS_PROVINSI: Record<string, string> = {
@@ -539,6 +624,68 @@ function cariProvinsiPeta(daftar: Provinsi[], nama: string): Provinsi | undefine
 
 /** peta choropleth kabupaten — SVG, tanpa dependensi baru.
  *  Warna mengikuti nilai indikator; wilayah dapat diklik untuk disorot. */
+/** grafik tren sederhana (line chart SVG) — token MIH, tanpa dependensi baru */
+function GrafikTren({
+  titik, benchmark,
+}: {
+  titik: { periode: string; nilai: number | null }[];
+  benchmark: { nilai: number | null; garis_tren: boolean } | null;
+}) {
+  const ada = titik.filter((t) => t.nilai !== null) as { periode: string; nilai: number }[];
+  if (ada.length < 2) {
+    return <p className="text-sm text-slate-500">Data tren belum cukup untuk digambarkan.</p>;
+  }
+  const L = 900, T = 220, PAD = { k: 52, ka: 16, a: 16, b: 34 };
+  const nilai = ada.map((t) => t.nilai);
+  const garisNasional = benchmark?.garis_tren && benchmark.nilai !== null ? benchmark.nilai : null;
+  const min = Math.min(...nilai, ...(garisNasional !== null ? [garisNasional] : []));
+  const maks = Math.max(...nilai, ...(garisNasional !== null ? [garisNasional] : []));
+  const rentang = maks - min || 1;
+  const x = (i: number) => PAD.k + (i * (L - PAD.k - PAD.ka)) / (ada.length - 1);
+  const y = (v: number) => T - PAD.b - ((v - min) / rentang) * (T - PAD.a - PAD.b);
+  const garis = ada.map((t, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(t.nilai).toFixed(1)}`).join(" ");
+  const yNasional = garisNasional !== null ? y(garisNasional) : null;
+
+  return (
+    <svg viewBox={`0 0 ${L} ${T}`} style={{ width: "100%", height: "auto" }} role="img">
+      {/* garis bantu */}
+      {[0, 0.5, 1].map((f) => {
+        const v = min + f * rentang;
+        return (
+          <g key={f}>
+            <line x1={PAD.k} x2={L - PAD.ka} y1={y(v)} y2={y(v)}
+              stroke="#e2e8f0" strokeWidth={1} />
+            <text x={PAD.k - 6} y={y(v) + 4} textAnchor="end"
+              className="fill-slate-400" style={{ fontSize: 11 }}>{fmt(v)}</text>
+          </g>
+        );
+      })}
+      {/* garis nasional (hanya indikator rasio/persen) */}
+      {yNasional !== null && (
+        <line x1={PAD.k} x2={L - PAD.ka} y1={yNasional} y2={yNasional}
+          stroke="#94a3b8" strokeWidth={1.5} strokeDasharray="6 5" />
+      )}
+      {/* garis data */}
+      <path d={garis} fill="none" stroke="#1e3a8a" strokeWidth={2.5}
+        strokeLinejoin="round" strokeLinecap="round" />
+      {ada.map((t, i) => (
+        <circle key={i} cx={x(i)} cy={y(t.nilai)} r={3.5} fill="#1e3a8a">
+          <title>{`${t.periode}: ${fmt(t.nilai)}`}</title>
+        </circle>
+      ))}
+      {/* label sumbu-x (dipangkas agar tidak bertumpuk) */}
+      {ada.map((t, i) => {
+        const langkah = Math.ceil(ada.length / 8);
+        if (i % langkah !== 0 && i !== ada.length - 1) return null;
+        return (
+          <text key={i} x={x(i)} y={T - 10} textAnchor="middle"
+            className="fill-slate-500" style={{ fontSize: 11 }}>{t.periode}</text>
+        );
+      })}
+    </svg>
+  );
+}
+
 function PetaSebaran({
   provinsi, nilai, terpilih, onPilih, onHover, mode, onKlikProvinsi,
 }: {
