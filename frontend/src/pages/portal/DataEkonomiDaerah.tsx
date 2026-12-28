@@ -191,7 +191,10 @@ export default function DataEkonomiDaerah() {
     setMemuat(true);
     setGalat("");
     const kat = indikator.startsWith("pdrb_") && sektor ? `&kategori=${encodeURIComponent(sektor)}` : "";
-    const kodeProv = petaProvinsi[kunciPeta(provinsi)] ?? provinsi;
+    // kode dari petaProvinsi berbentuk 4 digit ("6500"); endpoint memakai
+    // province_code 2 digit ("65") → potong 2 digit pertama
+    const kodePenuh = petaProvinsi[kunciPeta(provinsi)] ?? provinsi;
+    const kodeProv = /^\d{4}$/.test(kodePenuh) ? kodePenuh.slice(0, 2) : kodePenuh;
     fetch(`/api/ekonomi-bps/perbandingan?indikator=${indikator}&provinsi=${encodeURIComponent(kodeProv)}${kat}`)
       .then((r) => r.json())
       .then((d) => { if (!batal) setPerbandingan(d.data ?? []); })
@@ -649,6 +652,7 @@ function Kartu({ label, nilai, nilai2, satuan }: { label: string; nilai: string;
 /** nama peta (GeoJSON) → nama BPS. Dipakai saat provinsi DIKLIK di peta,
  *  supaya kueri data memakai nama yang tersimpan di database. */
 const ALIAS_BPS: Record<string, string> = {
+  "mahakam hulu": "Mahakam Ulu",
   "jakarta raya": "DKI Jakarta",
   "yogyakarta": "DI Yogyakarta",
   "bangka belitung": "Kepulauan Bangka Belitung",
@@ -671,6 +675,9 @@ const ALIAS_PROVINSI_SEMUA: Record<string, string> = {
   "kep riau": "Kepulauan Riau",
   "papua barat": "Papua Barat",
   "papua barat daya": "Papua Barat Daya",
+  // GeoJSON menulis "Mahakam Hulu", BPS menulis "Mahakam Ulu"
+  "mahakam ulu": "Mahakam Hulu",
+  "mahakam hulu": "Mahakam Hulu",
 };
 
 const ALIAS_PROVINSI: Record<string, string> = {
