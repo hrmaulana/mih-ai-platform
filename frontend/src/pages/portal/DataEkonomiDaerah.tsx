@@ -220,10 +220,10 @@ export default function DataEkonomiDaerah() {
     return () => { batal = true; };
   }, [sorot, perbandingan]);
 
-  /* ── nilai kunci (dari perbandingan) ── */
-  const ringkas = useMemo(() => {
+  /* ── data yang ditampilkan tabel (dipakai ringkas, KPI, bar & peta) ── */
+  const sumber = useMemo(() => {
     // level Indonesia → ringkasan antar provinsi; level provinsi → antar kabupaten
-    const sumber = level === "indonesia"
+    return level === "indonesia"
       ? agregatProvinsi.map((x) => ({
           nama_wilayah: x.provinsi,
           nama_tampil: x.provinsi,
@@ -231,8 +231,19 @@ export default function DataEkonomiDaerah() {
           kode_wilayah: x.kode,
           tahun_data: x.tahun_data ?? null,
           periode: x.periode ?? "",
-          }))
-      : perbandingan.map((x) => ({ nama_wilayah: x.nama_wilayah, nama_tampil: x.nama_tampil, nilai: x.nilai }));
+        }))
+      : perbandingan.map((x) => ({
+          nama_wilayah: x.nama_wilayah,
+          nama_tampil: x.nama_tampil,
+          nilai: x.nilai,
+          kode_wilayah: x.kode_wilayah,
+          tahun_data: x.tahun_data ?? null,
+          periode: x.periode ?? "",
+        }));
+  }, [level, agregatProvinsi, perbandingan]);
+
+  /* ── nilai kunci (dari sumber) ── */
+  const ringkas = useMemo(() => {
     const nilai = sumber.map((x) => x.nilai).filter((v): v is number => v !== null);
     if (!nilai.length) return null;
     return {
@@ -243,7 +254,12 @@ export default function DataEkonomiDaerah() {
     };
   }, [perbandingan, agregatProvinsi, level]);
 
-  const nilaiMaks = perbandingan.length ? Math.max(...perbandingan.map((x) => x.nilai ?? 0)) : 1;
+  // nilai maksimum dari data yang BENAR-BENAR ditampilkan tabel (sumber),
+  // supaya bar baris #1 = 100% dan baris lain proporsional.
+  const nilaiMaks = useMemo(() => {
+    const arr = sumber.map((x) => x.nilai ?? 0).filter((v) => Number.isFinite(v) && v > 0);
+    return arr.length ? Math.max(...arr) : 0;
+  }, [sumber]);
 
   // peta: level Indonesia → agregat provinsi; level provinsi → nilai kabupaten
   const nilaiPeta = useMemo(() => {
@@ -545,7 +561,9 @@ export default function DataEkonomiDaerah() {
           {level === "indonesia"
             ? `Ringkasan antar provinsi — ${LABEL[indikator]}`
             : `Perbandingan kabupaten/kota — ${LABEL[indikator]}`}
-          {indikator.startsWith("pdrb_") && sektor ? ` · ${sektor}` : ""}
+          {indikator.startsWith("pdrb_") && sektor
+            ? ` · ${labelSektor ?? "TOTAL PDRB"}`
+            : ""}
         </h2>
         {galat && <p className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-600">{galat}</p>}
         {memuat ? (
@@ -601,7 +619,7 @@ export default function DataEkonomiDaerah() {
                     <td className="border-b border-slate-100 px-3 py-2 font-bold text-slate-400">{i + 1}</td>
                     <td className={`border-b border-slate-100 px-3 py-2 ${
                       sedangDisorot(r, sorot, hover) ? "font-extrabold text-blue-950" : "font-semibold text-slate-800"
-                    }`}>{r.nama_tampil ?? r.nama_wilayah}</td>
+                    }`}>{rapikanNama(r.nama_tampil ?? r.nama_wilayah)}</td>
                     <td className="border-b border-slate-100 px-3 py-2 text-right font-semibold tabular-nums text-slate-900">{fmt(r.nilai)}</td>
                     <td className="border-b border-slate-100 px-3 py-2">
                       <div className="h-1.5 w-full max-w-[140px] overflow-hidden rounded-full bg-blue-100">
@@ -609,7 +627,16 @@ export default function DataEkonomiDaerah() {
                           style={{ width: `${Math.min(100, ((r.nilai ?? 0) / nilaiMaks) * 100)}%` }} />
                       </div>
                     </td>
-                    <td className="border-b border-slate-100 px-3 py-2 text-slate-500">{r.tahun_data ?? r.periode}</td>
+                    <td className="border-b border-slate-100 px-3 py-2 text-slate-500">
+                      {r.periode
+                        ? r.periode
+                            .replace(/Triwulan III/i, "TW III")
+                            .replace(/Triwulan II/i, "TW II")
+                            .replace(/Triwulan I\b/i, "TW I")
+                            .replace(/\s*-\s*/g, " ")
+                            .trim()
+                        : (r.tahun_data ?? "")}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -664,6 +691,15 @@ const ALIAS_BPS: Record<string, string> = {
  * Dipakai karena penamaan tidak seragam antara BPS dan berkas peta.
  * Kunci sudah dinormalkan lewat kunciPeta() (huruf kecil, tanpa tanda baca).
  */
+/** Rapikan nama wilayah untuk TAMPILAN (tanpa mengubah kunci pencocokan peta). */
+function rapikanNama(n: string): string {
+  if (!n) return n;
+  return n
+    .replace(/^Daerah Istimewa Yogyakarta$/i, "DI Yogyakarta")
+    .replace(/^Dki\b/, "DKI")
+    .replace(/^Di\b/, "DI");
+}
+
 const ALIAS_PROVINSI_SEMUA: Record<string, string> = {
   "dki jakarta": "DKI Jakarta",
   "daerah khusus ibukota jakarta": "DKI Jakarta",
@@ -866,12 +902,12 @@ function PetaSebaran({
   const vh = proyeksiY(kotak.y0 - pad) - vy;
 
   const nilaiAda = Object.values(nilai).filter((v) => Number.isFinite(v));
-  const maks = nilaiAda.length ? Math.max(...nilaiAda) : 1;
-  const min = nilaiAda.length ? Math.min(...nilaiAda) : 0;
   // array nilai TERURUT → dasar pewarnaan KUNTIL (persentil).
   // Kuantil dipakai (bukan linear min-max) agar gradasi tetap merata
   // meski ada outlier ekstrem seperti DKI Jakarta / Jawa Timur.
-  const urutNilai = [...nilaiAda].sort((a, b) => a - b);
+  // NILAI UNIK (bukan semua entri — entri bisa berisi duplikat dari alias),
+  // supaya pembagian bucket kuantil benar-benar rata 8 tingkat.
+  const urutNilai = [...new Set(nilaiAda)].sort((a, b) => a - b);
   const nNilai = urutNilai.length;
 
   /* mode Indonesia: gambar batas PROVINSI */
@@ -888,8 +924,19 @@ function PetaSebaran({
           const v = nilai[kunciPeta(p.nama)];
           let isi = "#f1f5f9";
           if (Number.isFinite(v)) {
-            const rasio = maks === min ? 0.5 : ((v as number) - min) / (maks - min);
-            isi = SKALA_BIRU[Math.min(SKALA_BIRU.length - 1, Math.floor(rasio * SKALA_BIRU.length))];
+            // KUNTIL: posisi relatif di array nilai unik terurut →
+            // tiap tingkat terisi merata (bukan linear min-max yang
+            // membuat mayoritas wilayah nyaris tak berwarna).
+            let tingkat = 4;
+            if (nNilai > 1) {
+              const pos = urutNilai.indexOf(v as number);
+              const p2 = pos < 0 ? nNilai / 2 : pos;
+              tingkat = Math.min(
+                SKALA_BIRU.length - 1,
+                Math.floor((p2 * SKALA_BIRU.length) / nNilai),
+              );
+            }
+            isi = SKALA_BIRU[Math.max(0, tingkat)];
           }
           return (
             <path key={`${p.nama}-${i}`} d={pathProvinsi(p)}

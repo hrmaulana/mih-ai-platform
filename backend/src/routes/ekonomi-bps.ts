@@ -504,16 +504,29 @@ ekonomiBpsRoutes.get("/tren", async (req, res) => {
       ORDER BY v.year, v.quarter_id`,
     [kode, ind2, sektor2],
   );
-  // BPS tidak menyediakan baris nasional untuk sebagian indikator
-  // (mis. PDRB triwulanan) → pakai baris tahunan (var 286) sebagai pengganti
-  if (!r.rows.length && kode === "9999") {
-    const alt = mode === "tahunan" ? "pdrb_tahunan_prov" : "pdrb_tahunan_prov";
+  // BPS tidak menyediakan baris nasional (9999) untuk sebagian indikator.
+  // • mode TRIWULANAN → jumlahkan 38 provinsi per (tahun, triwulan), hanya
+  //   quarter 31..34 (35 = "Tahunan" → lonjakan palsu).
+  // • mode TAHUNAN    → pakai var tahunan (286) baris 9999 bila ada.
+  if (kode === "9999" && mode === "triwulanan" && !INDIKATOR_TAHUNAN.has(ind2)) {
+    r = await pool.query(
+      `SELECT v.year, v.quarter_id, SUM(v.value) AS value
+         FROM bps_values v
+         JOIN bps_metrics m  ON m.var_id = v.var_id
+         JOIN bps_regions rg ON rg.code = v.region_code
+        WHERE m.kode = $1 AND v.sector_id = $2
+          AND rg.level = 'prov'
+          AND v.quarter_id IN (31,32,33,34)
+        GROUP BY v.year, v.quarter_id
+        ORDER BY v.year, v.quarter_id`,
+      [ind2, sektor2],
+    );
+  } else if (!r.rows.length && kode === "9999") {
     r = await pool.query(
       `SELECT v.year, v.quarter_id, v.value
          FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
-        WHERE v.region_code = '9999' AND m.kode = $1 AND v.sector_id = 530
+        WHERE v.region_code = '9999' AND m.kode = 'pdrb_tahunan_prov' AND v.sector_id = 530
         ORDER BY v.year`,
-      [alt],
     );
   }
 
