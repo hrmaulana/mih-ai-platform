@@ -93,6 +93,7 @@ const SEKTOR_DEFAULT: Record<string, number> = {
   pdrb_tahunan_adhk_prov: 531,
   penduduk_prov: 585,            // 2781: 583 L / 584 P / 585 Jumlah
   kemiskinan_p0_prov: 434,       // 192: 434 Jumlah
+  gini_rasio_prov: 189,          // 98: 189 Perkotaan / 190 Perdesaan / 191 Total
   tpt_prov: 0,
   tpt_kab: 585,                  // 2824: 585 Jumlah
 };
@@ -406,13 +407,25 @@ ekonomiBpsRoutes.get("/tren", async (req, res) => {
     : ind;
   const sektor2 = mode === "tahunan" && ind.startsWith("pdrb") ? 530 : sektor;
 
-  const r = await pool.query(
+  let r = await pool.query(
     `SELECT v.year, v.quarter_id, v.value
        FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
       WHERE v.region_code = $1 AND m.kode = $2 AND v.sector_id = $3
       ORDER BY v.year, v.quarter_id`,
     [kode, ind2, sektor2],
   );
+  // BPS tidak menyediakan baris nasional untuk sebagian indikator
+  // (mis. PDRB triwulanan) → pakai baris tahunan (var 286) sebagai pengganti
+  if (!r.rows.length && kode === "9999") {
+    const alt = mode === "tahunan" ? "pdrb_tahunan_prov" : "pdrb_tahunan_prov";
+    r = await pool.query(
+      `SELECT v.year, v.quarter_id, v.value
+         FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+        WHERE v.region_code = '9999' AND m.kode = $1 AND v.sector_id = 530
+        ORDER BY v.year`,
+      [alt],
+    );
+  }
 
   // gabung per tahun bila mode tahunan (triwulan dijumlahkan/diambil totalnya)
   const titik = r.rows.map((x) => ({
