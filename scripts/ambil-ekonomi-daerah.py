@@ -96,8 +96,8 @@ def mcp(tool, **kw):
     - "batas harian" (kuota akun)  → pindah ke kunci berikutnya
     - "HTTP 429" (rate limit BPS)  → tunggu (backoff), lalu ulangi request yang sama
     """
-    tunggu_429 = 8          # detik awal saat BPS membalas 429
-    for _percobaan in range(6):
+    tunggu_429 = 10         # detik awal saat BPS membalas 429
+    for _percobaan in range(10):   # sampai 10 percobaan (429 BPS bisa membandel)
       while True:
         b = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
              "params": {"name": tool, "arguments": kw}}
@@ -123,7 +123,7 @@ def mcp(tool, **kw):
         # deteksi rate limit BPS → tunggu, lalu coba ulang request yang sama
         if "429" in t or "too many requests" in t.lower():
             time.sleep(tunggu_429)
-            tunggu_429 = min(tunggu_429 * 2, 60)      # 8 → 16 → 32 → 60 detik
+            tunggu_429 = min(tunggu_429 * 2, 120)     # 10 → 20 → 40 → 80 → 120 detik
             break                                      # keluar dari while, ulangi for
         try:
             return json.loads(t)
