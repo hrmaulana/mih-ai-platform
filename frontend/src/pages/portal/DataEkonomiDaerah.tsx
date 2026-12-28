@@ -561,7 +561,7 @@ function PetaSebaran({
 
   // batas provinsi (untuk menentukan cakupan & bingkai)
   useEffect(() => {
-    fetch("/geo/indonesia-provinsi.geojson")
+    fetch("/geo/provinsi-38.geojson")
       .then((r) => r.json())
       .then((d) => setProv(bacaPetaGeoJSON(d)))
       .catch(() => setProv([]));
@@ -641,11 +641,11 @@ function PetaSebaran({
   const nilaiAda = Object.values(nilai).filter((v) => Number.isFinite(v));
   const maks = nilaiAda.length ? Math.max(...nilaiAda) : 1;
   const min = nilaiAda.length ? Math.min(...nilaiAda) : 0;
-  // nilai unik terurut naik → dasar pewarnaan berbasis PERINGKAT
-  // (dihitung di dalam komponen peta agar selalu tersedia)
-  const daftarNilai = [...new Set(nilaiAda)].sort((a, b) => a - b);
-  const peringkat = new Map<number, number>();
-  daftarNilai.forEach((v, i) => peringkat.set(v, i));
+  // array nilai TERURUT → dasar pewarnaan KUNTIL (persentil).
+  // Kuantil dipakai (bukan linear min-max) agar gradasi tetap merata
+  // meski ada outlier ekstrem seperti DKI Jakarta / Jawa Timur.
+  const urutNilai = [...nilaiAda].sort((a, b) => a - b);
+  const nNilai = urutNilai.length;
 
   /* mode Indonesia: gambar batas PROVINSI */
   if (mode === "indonesia") {
@@ -694,13 +694,18 @@ function PetaSebaran({
         // ketika ada satu wilayah yang jauh lebih besar (mis. DKI Jakarta).
         let isi = "#f1f5f9";                       // tanpa data
         if (Number.isFinite(v)) {
-          // gabungan: peringkat (merata) + skala akar (tetap memperhitungkan besaran)
-          const urut = peringkat.get(v as number) ?? 0;
-          const rPeringkat = daftarNilai.length <= 1 ? 0.5 : urut / (daftarNilai.length - 1);
-          const rAkar = maks === min ? 0.5
-            : Math.sqrt(Math.max(0, ((v as number) - min) / (maks - min)));
-          const rasio = (rPeringkat + rAkar) / 2;
-          isi = SKALA_BIRU[Math.min(SKALA_BIRU.length - 1, Math.round(rasio * (SKALA_BIRU.length - 1)))];
+          // KUNTIL: posisi relatif nilai di dalam array terurut.
+          // floor(pos/n * jumlah_tingkat) → setiap tingkat terisi merata.
+          let tingkat = 4;                       // default bila hanya 1 nilai
+          if (nNilai > 1) {
+            const pos = urutNilai.indexOf(v as number);
+            const p = pos < 0 ? nNilai / 2 : pos;
+            tingkat = Math.min(
+              SKALA_BIRU.length - 1,
+              Math.floor((p * SKALA_BIRU.length) / nNilai),
+            );
+          }
+          isi = SKALA_BIRU[Math.max(0, tingkat)];
         }
         const diHover = hoverNama && kunciPeta(hoverNama) === kunciPeta(k.nama);
         return (

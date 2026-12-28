@@ -129,9 +129,20 @@ BULAN = {1: "Januari", 2: "Februari", 3: "Maret", 4: "April", 5: "Mei", 6: "Juni
 
 
 def bersih_nama(nama: str) -> str:
-    """buang tag HTML (BPS mengirim mis. '<b>ACEH</b>') dan rapikan spasi."""
+    """
+    Bersihkan label wilayah BPS:
+      • buang tag HTML (mis. '<b>ACEH</b>')
+      • buang prefix jenis wilayah: 'PROV ', 'PROVINSI ', 'KAB ', 'KABUPATEN ', 'KOTA '
+      • rapikan spasi & ubah ke Title Case agar cocok dengan peta
+    """
     t = re.sub(r"<[^>]*>", "", nama or "")
-    return re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"^(PROVINSI|PROV|KABUPATEN|KAB|KOTA)\s+", "", t, flags=re.I)
+    t = re.sub(r"\s+(PROVINSI|PROV)$", "", t, flags=re.I)
+    # Title Case: 'DKI JAKARTA' → 'DKI Jakarta', 'JAWA TENGAH' → 'Jawa Tengah'
+    if t.isupper():
+        t = t.title()
+    return t.strip()
 
 
 def kunci_api() -> str:
@@ -221,9 +232,16 @@ def urai(d: dict, var: int) -> list:
                         tvn = int(tv["val"])
                     except ValueError:
                         tvn = 0
+                    nw = normalisasi_wilayah(v["val"], v["label"])
+                    if not nw["code"].isdigit():
+                        continue          # kode tidak sah → buang
+                    if nw["nasional"]:
+                        continue          # total nasional → tidak masuk peta/ranking
                     hasil.append({
-                        "region_code": v["val"],
-                        "nama_wilayah": v["label"],
+                        "region_code": nw["code"],
+                        "nama_wilayah": nw["name"],
+                        "province_code": nw["province_code"],
+                        "baris_prov": nw["baris_prov"],
                         "turvar": tvn,
                         "sector_id": tvn,
                         "year": thn,
@@ -231,6 +249,48 @@ def urai(d: dict, var: int) -> list:
                         "value": angka,
                     })
     return hasil
+
+
+def normalisasi_wilayah(val, label) -> dict:
+    """
+    Normalisasi kode & nama wilayah BPS (arahan: normalizeRegion).
+
+    Masalah yang diselesaikan:
+      • panjang kode tidak konsisten — var 2268 pakai 2 digit (11, 64),
+        var 286/192/543/2207/141 pakai 4 digit (1100, 6400)
+      • baris total nasional (9999 / INDONESIA) ikut masuk
+      • baris provinsi (kode berakhiran 00) ikut di tabel kab/kota
+      • label mengandung tag HTML (<b>ACEH</b>), kapital/spasi tidak seragam
+
+    Hasil: code SELALU 4 digit ('11' → '1100') sehingga bisa langsung
+    di-JOIN ke peta maupun tabel lain.
+    """
+    raw = str(val).strip()
+    nama = bersih_nama(label)
+    nasional = raw == "9999" or nama.upper() == "INDONESIA"
+    if raw.isdigit() and len(raw) == 2:
+        code = raw + "00"
+    else:
+        code = raw
+    prov = code[:2]
+    baris_prov = (not nasional) and code.endswith("00") and len(code) == 4
+    return {"code": code, "province_code": prov, "name": nama,
+            "nasional": nasional, "baris_prov": baris_prov}
+
+
+def baris_agregat(region_code: str, nama: str) -> bool:
+    """
+    baris agregat yang TIDAK boleh masuk peta/ranking/KPI:
+      - total nasional: kode '9999' atau label 'INDONESIA'
+      - total provinsi pada tabel kab/kota: kode berakhiran '00' (mis. 1100 ACEH)
+    """
+    kode = (region_code or "").strip()
+    nm = (nama or "").strip().upper()
+    if kode == "9999" or nm == "INDONESIA":
+        return True
+    if len(kode) == 4 and kode.endswith("00"):
+        return True
+    return False
 
 
 def jenis_level(kode: str) -> str:
@@ -251,16 +311,26 @@ def sambung():
 
 
 def simpan_master(cur, wilayah: list) -> int:
+    """
+    Simpan wilayah. PENTING: nama hanya diperbarui bila level-nya SAMA —
+    supaya var dengan kode tidak standar (mis. inflasi kab memakai 1-3 digit)
+    tidak menimpa nama provinsi yang sudah benar.
+    """
     n = 0
     for w in wilayah:
+        kode = w["region_code"]
+        lvl = jenis_level(kode)
         cur.execute(
             """INSERT INTO bps_regions (code, province_code, name, level)
                VALUES (%s, %s, %s, %s)
                ON CONFLICT (code) DO UPDATE
-                 SET name = EXCLUDED.name, level = EXCLUDED.level,
-                     province_code = EXCLUDED.province_code, updated_at = NOW()""",
-            (w["region_code"], w["region_code"][:2], w["nama_wilayah"],
-             jenis_level(w["region_code"])))
+                 SET name = CASE WHEN bps_regions.level = EXCLUDED.level
+                                 THEN EXCLUDED.name ELSE bps_regions.name END,
+                     level = CASE WHEN bps_regions.level = 'prov' THEN 'prov'
+                                  ELSE EXCLUDED.level END,
+                     province_code = bps_regions.province_code,
+                     updated_at = NOW()""",
+            (kode, w.get("province_code", kode[:2]), w["nama_wilayah"], lvl))
         n += 1
     return n
 
@@ -357,11 +427,19 @@ def main():
             if not semua:
                 raise RuntimeError("tidak ada nilai pada respons")
 
-            # POIN 5: baris total provinsi (kode berakhiran '00') dipisahkan
-            if c.get("buang_total"):
-                inti = [b for b in semua if not b["region_code"].endswith("00")]
+            # PERBAIKAN 1: baris agregat (9999 INDONESIA / kode berakhiran '00')
+            # disimpan sebagai referensi saja — TIDAK masuk peta/ranking/KPI
+            # baris provinsi (kode xx00) HANYA ikut pada indikator level provinsi;
+            # pada tabel kab/kota baris itu dibuang (agregat)
+            if c["level"] == "kab":
+                inti = [b for b in semua if not b["baris_prov"]]
+                agregat = [b for b in semua if b["baris_prov"]]
             else:
                 inti = semua
+                agregat = []
+            if agregat:
+                print(f"      · {len(agregat)} baris agregat dipisahkan "
+                      f"(mis. {agregat[0]['region_code']} {agregat[0]['nama_wilayah']})")
 
             # POIN 4: pilih turvar/turth untuk tampilan
             if not a.rincian:

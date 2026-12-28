@@ -61,6 +61,18 @@ function labelPeriode(q: number | null | undefined): string {
   return "";   // periode BPS yang tidak dikenali → cukup tampilkan tahunnya
 }
 
+/**
+ * Filter baris agregat — TIDAK boleh masuk peta/ranking/KPI:
+ *   • total nasional: kode '9999' atau nama 'INDONESIA'
+ *   • total provinsi pada tabel kab/kota: kode berakhiran '00'
+ */
+// Catatan: baris kode berakhiran '00' (mis. 1100) adalah PROVINSI — SAH untuk
+// tampilan provinsi. Yang dibuang hanya total nasional (9999 / INDONESIA).
+const BUKAN_AGREGAT = `NOT (
+  v.region_code = '9999'
+  OR upper(r.name) = 'INDONESIA'
+)`;
+
 /** ubah nilai NUMERIC (dikirim pg sebagai string) menjadi number */
 function angka(v: unknown): number | null {
   if (v === null || v === undefined) return null;
@@ -185,6 +197,7 @@ ekonomiBpsRoutes.get("/provinsi", async (req, res) => {
       WHERE m.kode = $1 AND v.sector_id = $2
         AND v.year = $3 AND v.quarter_id = $4
         AND (length(r.code) = 2 OR r.code LIKE '%00')
+        AND ${BUKAN_AGREGAT}
       ORDER BY v.value DESC NULLS LAST`,
     [kode, sektor, p.year, p.quarter_id],
   );
@@ -224,6 +237,7 @@ ekonomiBpsRoutes.get("/perbandingan", async (req, res) => {
         AND v.year = $3 AND v.quarter_id = $4
         AND length(r.code) = 4 AND r.code NOT LIKE '%00'
         AND r.province_code = $5
+        AND ${BUKAN_AGREGAT}
       ORDER BY v.value DESC NULLS LAST`,
     [kode, sektor, p.year, p.quarter_id, provinsi],
   );
@@ -243,6 +257,7 @@ ekonomiBpsRoutes.get("/daftar-provinsi", async (_req, res) => {
               WHERE k.province_code = r.code AND k.level = 'kab')::int AS jumlah_kabupaten
        FROM bps_regions r
       WHERE (length(r.code) = 2 OR r.code LIKE '%00')
+        AND r.code <> '9999' AND upper(r.name) <> 'INDONESIA'
         AND EXISTS (SELECT 1 FROM bps_values v WHERE v.region_code = r.code)
       ORDER BY r.name`,
   );

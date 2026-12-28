@@ -93,8 +93,12 @@ export function bacaPetaGeoJSON(data: unknown): Provinsi[] {
       properties?: { nama?: unknown; pusat?: unknown };
       geometry?: { coordinates?: unknown };
     };
-    const nama = feat.properties?.nama;
-    if (typeof nama !== "string" || !nama) continue;
+    // dukung dua bentuk properti: {nama} (geoBoundaries) dan {PROVINSI} (BPS/kemendagri)
+    const p = feat.properties as { nama?: unknown; PROVINSI?: unknown } | undefined;
+    const nama = typeof p?.nama === "string" && p.nama ? p.nama
+      : typeof p?.PROVINSI === "string" && p.PROVINSI ? p.PROVINSI
+      : null;
+    if (!nama) continue;
     const poligon = feat.geometry?.coordinates;
     if (!Array.isArray(poligon)) continue;
     const cincin: number[][][] = [];
