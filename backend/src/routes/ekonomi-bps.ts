@@ -635,7 +635,7 @@ ekonomiBpsRoutes.get("/provinsi/:kode/ringkasan", async (req, res) => {
       `WITH terbaru AS (
          SELECT DISTINCT ON (v.sector_id) v.sector_id, v.value, v.year, v.quarter_id
            FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
-          WHERE m.kode = 'pdrb_triwulanan_adhb' AND v.region_code = $1
+          WHERE m.kode = 'pdrb_triwulanan_adhb' AND ($1 = '9999' OR v.region_code = $1)
             AND v.quarter_id IN (31,32,33,34)
           ORDER BY v.sector_id, v.year DESC, v.quarter_id DESC
        )
@@ -657,9 +657,10 @@ ekonomiBpsRoutes.get("/provinsi/:kode/ringkasan", async (req, res) => {
 
     // total PDRB (sektor 2022) untuk menghitung porsi top5
     const qTotal = await pool.query(
-      `SELECT v.value, v.year, v.quarter_id
+      `SELECT SUM(v.value) AS value, v.year, v.quarter_id
          FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
-        WHERE m.kode = 'pdrb_triwulanan_adhb' AND v.region_code = $1 AND v.sector_id = 2022
+        WHERE m.kode = 'pdrb_triwulanan_adhb' AND ($1 = '9999' OR v.region_code = $1) AND v.sector_id = 2022
+        GROUP BY v.year, v.quarter_id
         ORDER BY v.year DESC, v.quarter_id DESC LIMIT 1`,
       [kode],
     );
@@ -675,7 +676,12 @@ ekonomiBpsRoutes.get("/provinsi/:kode/ringkasan", async (req, res) => {
       nama: prov.rows[0]?.name ?? kode,
       province_code: prov.rows[0]?.province_code ?? kode.slice(0, 2),
       indikator: hasil,
-      top5_sektor: top5,
+      top5_sektor: top5.map((s: any) => ({
+        ...s,
+        kontribusi_persen: totalPdrb && totalPdrb > 0
+          ? Math.round((Number(s.nilai) / Number(totalPdrb)) * 10000) / 100
+          : 0,
+      })),
       total_pdrb: totalPdrb,
       has_kab_data: ["pdrb_triwulanan_adhb", "pdrb_triwulanan_adhk", "kemiskinan_p0_kab", "tpt_kab", "ipm_kab"]
         .includes(indikatorAktif),
