@@ -1030,7 +1030,7 @@ ekonomiBpsRoutes.post("/ai-summary", async (req, res) => {
              SELECT s.code, s.label, t.value
                FROM terbaru t JOIN bps_sectors s ON s.sector_id = t.sector_id
               ORDER BY t.value DESC LIMIT 5`,
-        [indicator, region_code],
+        isNasional ? [indicator] : [indicator, region_code],
       );
       const qTot = await pool.query(
         isNasional
@@ -1042,7 +1042,7 @@ ekonomiBpsRoutes.post("/ai-summary", async (req, res) => {
               WHERE m.kode = $1 AND v.region_code = $2 AND v.sector_id = 2022
                 AND v.quarter_id IN (31,32,33,34)
               ORDER BY v.sector_id, v.year DESC, v.quarter_id DESC`,
-        [indicator, region_code],
+        isNasional ? [indicator] : [indicator, region_code],
       );
       const total = Number(qTot.rows[0]?.value ?? 0) || qSek.rows.reduce((a, x) => a + Number(x.value), 0);
       top5Sektor = qSek.rows.map((x) => ({
