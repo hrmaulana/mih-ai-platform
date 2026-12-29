@@ -736,6 +736,177 @@ function ringkasanTemplate(f: Record<string, unknown>): string {
   return baris.join("\n");
 }
 
+/* HELPER BERSAMA — fakta wilayah untuk /ai-summary DAN /ai-chat */
+async function buildRegionFacts(
+  region_code: string,
+  indicator: string,
+  sector_id: number,
+  mode: string,
+) {
+  const namaQ = await pool.query(`SELECT name FROM bps_regions WHERE code = $1`, [region_code]);
+  const nama = namaQ.rows[0]?.name ?? (region_code === "9999" ? "Indonesia" : region_code);
+  const nasional = region_code === "9999";
+
+  const qNilai = await pool.query(
+    `SELECT v.year, v.quarter_id, v.value
+       FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+      WHERE m.kode = $1 AND v.region_code = $2
+      ORDER BY v.year DESC, v.quarter_id DESC LIMIT 1`,
+    [indicator, region_code],
+  );
+  const periode_label = qNilai.rows.length
+    ? (qNilai.rows[0].quarter_id >= 31 && qNilai.rows[0].quarter_id <= 34
+        ? `${labelPeriode(qNilai.rows[0].quarter_id)} ${qNilai.rows[0].year}`
+        : String(qNilai.rows[0].year))
+    : null;
+
+  const qTren = await pool.query(
+    `SELECT v.year, v.quarter_id, v.value
+       FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+      WHERE m.kode = $1 AND v.region_code = $2 AND v.quarter_id <> 35
+        AND (v.quarter_id IN (31,32,33,34) OR v.quarter_id = 0)
+      ORDER BY v.year DESC, v.quarter_id DESC LIMIT 8`,
+    [indicator, region_code],
+  );
+
+  let top5: Record<string, unknown>[] = [];
+  if (nasional) {
+    const qN = await pool.query(
+      `WITH p AS (
+         SELECT v.year AS th, v.quarter_id AS tw
+           FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+           JOIN bps_regions rg ON rg.code = v.region_code
+          WHERE m.kode = $1 AND rg.level = 'prov'
+          AND v.quarter_id IN (31,32,33,34)
+          ORDER BY v.year DESC, v.quarter_id DESC LIMIT 1
+       )
+       SELECT s.code, s.label, SUM(v.value) AS value
+         FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+         JOIN bps_sectors s ON s.sector_id = v.sector_id
+         JOIN bps_regions rg ON rg.code = v.region_code
+         CROSS JOIN p
+        WHERE m.kode = $1 AND rg.level = 'prov' AND v.sector_id <> 2022
+          AND v.year = p.th AND v.quarter_id = p.tw
+        GROUP BY s.code, s.label ORDER BY SUM(v.value) DESC LIMIT 5`,
+      [indicator],
+    );
+    const qTN = await pool.query(
+      `WITH p AS (
+         SELECT v.year AS th, v.quarter_id AS tw
+           FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+           JOIN bps_regions rg ON rg.code = v.region_code
+          WHERE m.kode = $1 AND rg.level = 'prov'
+          AND v.quarter_id IN (31,32,33,34)
+          ORDER BY v.year DESC, v.quarter_id DESC LIMIT 1
+       )
+       SELECT SUM(v.value) AS total
+         FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+         JOIN bps_regions rg ON rg.code = v.region_code
+         CROSS JOIN p
+        WHERE m.kode = $1 AND rg.level = 'prov' AND v.sector_id = 2022
+          AND v.year = p.th AND v.quarter_id = p.tw`,
+      [indicator],
+    );
+    const tot = Number(qTN.rows[0]?.total ?? 0);
+    top5 = qN.rows.map((x) => ({
+      kode: String(x.code ?? ""), label: String(x.label ?? ""), nilai: angka(x.value),
+      kontribusi_persen: tot > 0 ? Math.round((Number(x.value) / tot) * 10000) / 100 : 0,
+    }));
+  } else {
+    const qS = await pool.query(
+      `WITH p AS (
+         SELECT DISTINCT ON (v.sector_id) v.sector_id, v.value
+           FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+          WHERE m.kode = $1 AND v.region_code = $2 AND v.sector_id <> 2022
+            AND v.quarter_id <> 35
+          ORDER BY v.sector_id, v.year DESC, v.quarter_id DESC
+       )
+       SELECT s.code, s.label, p.value
+         FROM p JOIN bps_sectors s ON s.sector_id = p.sector_id
+        ORDER BY p.value DESC LIMIT 5`,
+      [indicator, region_code],
+    );
+    const qT = await pool.query(
+      `SELECT DISTINCT ON (v.sector_id) v.value
+         FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+        WHERE m.kode = $1 AND v.region_code = $2 AND v.sector_id = 2022
+          AND v.quarter_id IN (31,32,33,34)
+        ORDER BY v.sector_id, v.year DESC, v.quarter_id DESC LIMIT 1`,
+      [indicator, region_code],
+    );
+    const tot = Number(qT.rows[0]?.value ?? 0) || qS.rows.reduce((a, x) => a + Number(x.value), 0);
+    top5 = qS.rows.map((x) => ({
+      kode: String(x.code ?? ""), label: String(x.label ?? ""), nilai: angka(x.value),
+      kontribusi_persen: tot > 0 ? Math.round((Number(x.value) / tot) * 10000) / 100 : 0,
+    }));
+  }
+
+  const qNas = await pool.query(
+    `SELECT v.value FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+      WHERE m.kode = $1 AND v.region_code = '9999' ORDER BY v.year DESC LIMIT 1`,
+    [indicator],
+  );
+  const qRata = await pool.query(
+    `WITH p AS (
+       SELECT v.year AS th, v.quarter_id AS tw
+         FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+         JOIN bps_regions rg ON rg.code = v.region_code
+        WHERE m.kode = $1 AND rg.level = 'prov'
+        ORDER BY v.year DESC, v.quarter_id DESC LIMIT 1
+     )
+     SELECT count(*) AS n, avg(v.value) AS rata
+       FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+       JOIN bps_regions rg ON rg.code = v.region_code
+       CROSS JOIN p
+      WHERE m.kode = $1 AND rg.level = 'prov'
+        AND v.year = p.th AND v.quarter_id = p.tw`,
+    [indicator],
+  );
+
+  let peringkat: number | null = null;
+  if (!nasional) {
+    const qR = await pool.query(
+      `WITH p AS (
+         SELECT v.year AS th, v.quarter_id AS tw
+           FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+           JOIN bps_regions rg ON rg.code = v.region_code
+          WHERE m.kode = $1 AND rg.level = 'prov'
+          ORDER BY v.year DESC, v.quarter_id DESC LIMIT 1
+       ), nilai AS (
+         SELECT v.region_code, v.value
+           FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+           JOIN bps_regions r ON r.code = v.region_code
+           CROSS JOIN p
+          WHERE m.kode = $1 AND v.year = p.th AND v.quarter_id = p.tw
+            AND r.level = 'prov'
+       )
+       SELECT count(*) + 1 AS peringkat FROM nilai
+        WHERE value > (SELECT value FROM nilai WHERE region_code = $2 LIMIT 1)`,
+      [indicator, region_code],
+    );
+    peringkat = Number(qR.rows[0]?.peringkat ?? 0) || null;
+  }
+
+  return {
+    wilayah: nama, region_code, indikator: indicator, sector_id, mode, periode_label,
+    nilai_terbaru: qNilai.rows.length
+      ? { tahun: qNilai.rows[0].year, quarter_id: qNilai.rows[0].quarter_id, nilai: angka(qNilai.rows[0].value) }
+      : null,
+    peringkat_nasional: peringkat,
+    total_provinsi: 38,
+    nilai_nasional: qNas.rows.length ? angka(qNas.rows[0].value) : null,
+    rata_rata_38_provinsi: qRata.rows.length ? angka(qRata.rows[0].rata) : null,
+    total_38_provinsi: 38,
+    higher_is_better: HIGHER_IS_BETTER[indicator] ?? null,
+    tren_8_periode: qTren.rows.reverse().map((x) => ({
+      periode: `${x.year}${x.quarter_id >= 31 && x.quarter_id <= 34 ? ` ${labelPeriode(x.quarter_id)}` : ""}`,
+      nilai: angka(x.value),
+    })),
+    top5_sektor: top5,
+  };
+}
+
+
 ekonomiBpsRoutes.post("/ai-summary", async (req, res) => {
   const region_code = String(req.body?.region_code ?? "9999");
   const indicator = String(req.body?.indicator ?? "pdrb_triwulanan_adhb");
@@ -857,15 +1028,25 @@ ekonomiBpsRoutes.post("/ai-summary", async (req, res) => {
       }));
     }
 
+    // lengkapi dengan helper bersama agar konsisten dengan /ai-chat
+    const fBersama = await buildRegionFacts(region_code, indicator, sector_id, mode);
+
     const fakta: Record<string, unknown> = {
       wilayah: nama,
       region_code,
       indicator,
       sector_id,
       mode,
+      periode_label: fBersama.periode_label,
       indikator,
       tren,
-      top5_sektor: top5Sektor,
+      top5_sektor: fBersama.top5_sektor ?? top5Sektor,
+      nilai_nasional: fBersama.nilai_nasional,
+      rata_rata_38_provinsi: fBersama.rata_rata_38_provinsi,
+      total_38_provinsi: fBersama.total_38_provinsi,
+      higher_is_better: fBersama.higher_is_better,
+      nilai_terbaru: fBersama.nilai_terbaru,
+      peringkat_nasional: fBersama.peringkat_nasional,
     };
 
     const fetchedAt = new Date().toISOString();
@@ -909,6 +1090,11 @@ ekonomiBpsRoutes.post("/ai-summary", async (req, res) => {
           " (c) Catatan & Implikasi Singkat (perbandingan dengan nasional, status angka sementara, " +
           "atau indikator yang perlu dicermati).",
           "ATURAN KERAS: HANYA gunakan angka yang ada di JSON input.",
+                "WAJIB pakai field rata_rata_38_provinsi dan total_38_provinsi dari JSON untuk pertanyaan banding dengan nasional/rata-rata; JANGAN bilang datanya tidak tersedia bila field itu ada. " +
+      "Perhatikan higher_is_better: untuk Gini, Kemiskinan, TPT, Inflasi, angka makin TINGGI = makin BURUK.",
+          "Untuk INFLASI: angka lebih rendah dari nasional dalam rentang sehat/terkendali (sekitar 1,5%-3,5%) bersifat POSITIF/terkendali - jangan pakai nada peringatan.",
+          "Jika wilayah aktif adalah INDONESIA (region_code 9999), JANGAN pernah menulis dibandingkan angka nasional atau dibandingkan rata-rata nasional - karena wilayahnya sendiri adalah nasional. Sebut angka itu sebagai nilai Indonesia.",
+          "Sebut periode_label secara eksplisit bila tersedia.",
           "JANGAN mengarang atau memperkirakan angka yang tidak diberikan.",
         ].join(" ");
         const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -1011,102 +1197,7 @@ ekonomiBpsRoutes.post("/ai-chat", async (req, res) => {
     const rg = await pool.query(`SELECT code, name, level FROM bps_regions WHERE code = $1`, [regionCode]);
     const namaWil = rg.rows[0]?.name ?? regionCode;
 
-    const qNilai = await pool.query(
-      `WITH p AS (
-         SELECT max(v.year) AS th, max(v.quarter_id) AS tw
-           FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
-          WHERE m.kode = $1 AND v.region_code = $2
-       )
-       SELECT v.year, v.quarter_id, v.value
-         FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
-         CROSS JOIN p
-        WHERE m.kode = $1 AND v.region_code = $2
-          AND v.year = p.th AND v.quarter_id = p.tw
-        LIMIT 1`,
-      [indikator, regionCode],
-    );
-
-    const qTren = await pool.query(
-      `SELECT v.year, v.quarter_id, v.value
-         FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
-        WHERE m.kode = $1 AND v.region_code = $2 AND v.sector_id = $3
-        ORDER BY v.year DESC, v.quarter_id DESC LIMIT 8`,
-      [indikator, regionCode, sectorId],
-    );
-
-    const qSek = await pool.query(
-      `WITH p AS (
-         SELECT max(v.year) AS th, max(v.quarter_id) AS tw
-           FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
-          WHERE m.kode = $1 AND v.region_code = $2 AND v.sector_id <> 2022
-            AND v.quarter_id <> 35
-       )
-       SELECT s.code, s.label, v.value
-         FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
-         JOIN bps_sectors s ON s.sector_id = v.sector_id
-         CROSS JOIN p
-        WHERE m.kode = $1 AND v.region_code = $2 AND v.sector_id <> 2022
-          AND v.year = p.th AND v.quarter_id = p.tw
-        ORDER BY v.value DESC LIMIT 5`,
-      [indikator, regionCode],
-    );
-    const qTot = await pool.query(
-      `SELECT DISTINCT ON (v.sector_id) v.value FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
-        WHERE m.kode = $1 AND v.region_code = $2 AND v.sector_id = 2022
-          AND v.quarter_id IN (31,32,33,34)
-        ORDER BY v.sector_id, v.year DESC, v.quarter_id DESC`,
-      [indikator, regionCode],
-    );
-    const totSek = Number(qTot.rows[0]?.value ?? 0) || qSek.rows.reduce((a, x) => a + Number(x.value), 0);
-
-    const qNas = await pool.query(
-      `SELECT v.value FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
-        WHERE m.kode = $1 AND v.region_code = '9999' ORDER BY v.year DESC LIMIT 1`,
-      [indikator],
-    );
-
-    const qRank = await pool.query(
-      `WITH p AS (
-         SELECT max(v.year) AS th, max(v.quarter_id) AS tw
-           FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
-          WHERE m.kode = $1
-       ), nilai AS (
-         SELECT v.region_code, v.value
-           FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
-           JOIN bps_regions r ON r.code = v.region_code
-           CROSS JOIN p
-          WHERE m.kode = $1 AND v.year = p.th AND v.quarter_id = p.tw
-            AND r.level = 'prov'
-       )
-       SELECT count(*) + 1 AS peringkat FROM nilai
-        WHERE value > (SELECT value FROM nilai WHERE region_code = $2)`,
-      [indikator, regionCode],
-    );
-
-    const fakta = {
-      wilayah: namaWil,
-      region_code: regionCode,
-      indikator,
-      sector_id: sectorId,
-      mode,
-      nilai_terbaru: qNilai.rows.length
-        ? { tahun: qNilai.rows[0].year, quarter_id: qNilai.rows[0].quarter_id, nilai: angka(qNilai.rows[0].value) }
-        : null,
-      peringkat_nasional: Number(qRank.rows[0]?.peringkat ?? 0) || null,
-      total_provinsi: 38,
-      nilai_nasional: qNas.rows.length ? angka(qNas.rows[0].value) : null,
-      higher_is_better: HIGHER_IS_BETTER[indikator] ?? null,
-      tren_8_periode: qTren.rows.reverse().map((x) => ({
-        periode: `${x.year}${x.quarter_id ? ` ${labelPeriode(x.quarter_id)}` : ""}`,
-        nilai: angka(x.value),
-      })),
-      top5_sektor: qSek.rows.map((x) => ({
-        kode: String(x.code ?? ""),
-        label: String(x.label ?? ""),
-        nilai: angka(x.value),
-        kontribusi_persen: totSek > 0 ? Math.round((Number(x.value) / totSek) * 10000) / 100 : 0,
-      })),
-    };
+    const fakta = await buildRegionFacts(regionCode, indikator, sectorId, mode);
 
     const key = process.env.OPENROUTER_API_KEY ?? process.env.OPENAI_API_KEY;
     if (!key) {
@@ -1120,8 +1211,10 @@ ekonomiBpsRoutes.post("/ai-chat", async (req, res) => {
       "Kamu asisten analisis Data Ekonomi Daerah BPS pada dashboard Portal PMP.\n" +
       "Jawab HANYA berdasarkan data BPS yang diberikan di konteks JSON.\n" +
       "Jangan pernah menyebut data perpustakaan atau mengarang angka yang tidak ada di konteks.\n" +
+            "WAJIB pakai field rata_rata_38_provinsi dan total_38_provinsi dari JSON untuk pertanyaan banding dengan nasional/rata-rata; JANGAN bilang datanya tidak tersedia bila field itu ada. " +
       "Perhatikan higher_is_better: untuk Gini, Kemiskinan, TPT, Inflasi, angka makin TINGGI = makin BURUK; " +
   "Untuk INFLASI: angka lebih rendah dari nasional dalam rentang sehat/terkendali (sekitar 1,5%-3,5%) bersifat POSITIF/terkendali - jangan pakai nada peringatan (\"perlu dicermati\"). Deflasi (negatif) atau inflasi sangat tinggi barulah risiko. " +
+            "Jika wilayah aktif adalah INDONESIA (region_code 9999), JANGAN pernah menulis 'dibandingkan angka nasional' atau 'dibandingkan rata-rata nasional' — karena wilayahnya sendiri adalah nasional. Sebut angka itu sebagai nilai Indonesia.\n" +
       "jangan menyebut peringkat atas indikator itu sebagai 'rendah' atau 'baik'.\n" +
       "Jika pertanyaan di luar cakupan data BPS di dashboard ini, tolak dengan sopan dan arahkan " +
       "kembali ke topik ekonomi daerah BPS.\n" +

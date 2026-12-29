@@ -1371,7 +1371,9 @@ function ChatAi({
 
   const contoh = [
     "Sektor apa yang paling dominan?",
-    "Bandingkan dengan rata-rata nasional",
+    regionKode === "9999"
+      ? "Provinsi mana yang paling tinggi?"
+      : "Bandingkan dengan rata-rata nasional",
     "Bagaimana tren 4 periode terakhir?",
   ];
 
@@ -1408,7 +1410,7 @@ function ChatAi({
       <div className="mb-2 flex flex-wrap gap-1.5">
         {contoh.map((c) => (
           <button key={c} type="button" onClick={() => tanya(c)} disabled={kirim}
-            className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10.5px] text-slate-600 transition hover:bg-slate-100 disabled:opacity-50">
+            className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 transition hover:bg-blue-50 hover:border-blue-200 hover:text-blue-700 disabled:opacity-50">
             {c}
           </button>
         ))}
