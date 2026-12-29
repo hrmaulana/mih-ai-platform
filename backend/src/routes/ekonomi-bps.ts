@@ -632,17 +632,22 @@ ekonomiBpsRoutes.get("/provinsi/:kode/ringkasan", async (req, res) => {
 
     // Top 5 sektor lapangan usaha (PDRB ADHB triwulanan, sektor selain TOTAL)
     const qSektor = await pool.query(
-      `WITH terbaru AS (
-         SELECT DISTINCT ON (v.sector_id) v.sector_id, v.value, v.year, v.quarter_id
-           FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
-          WHERE m.kode = 'pdrb_triwulanan_adhb' AND ($1 = '9999' OR v.region_code = $1)
-            AND v.quarter_id IN (31,32,33,34)
-          ORDER BY v.sector_id, v.year DESC, v.quarter_id DESC
-       )
-       SELECT t.value, t.year, t.quarter_id, s.sector_id, s.label, s.code
-         FROM terbaru t LEFT JOIN bps_sectors s ON s.sector_id = t.sector_id
-        WHERE t.sector_id <> 2022
-        ORDER BY t.value DESC
+      `SELECT SUM(v.value) AS value, max(v.year) AS year, max(v.quarter_id) AS quarter_id,
+               v.sector_id, s.label, s.code
+          FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+          JOIN bps_regions rg ON rg.code = v.region_code
+          LEFT JOIN bps_sectors s ON s.sector_id = v.sector_id
+         WHERE m.kode = 'pdrb_triwulanan_adhb' AND rg.level = 'prov'
+           AND ($1 = '9999' OR v.region_code = $1)
+           AND v.sector_id <> 2022
+           AND v.quarter_id IN (31,32,33,34)
+           AND (v.year, v.quarter_id) = (
+             SELECT v2.year, v2.quarter_id FROM bps_values v2
+               JOIN bps_metrics m2 ON m2.var_id = v2.var_id
+              WHERE m2.kode = 'pdrb_triwulanan_adhb' AND v2.quarter_id IN (31,32,33,34)
+              ORDER BY v2.year DESC, v2.quarter_id DESC LIMIT 1)
+         GROUP BY v.sector_id, s.label, s.code
+        ORDER BY SUM(v.value) DESC
         LIMIT 5`,
       [kode],
     );
