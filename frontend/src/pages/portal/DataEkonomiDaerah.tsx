@@ -98,6 +98,15 @@ export default function DataEkonomiDaerah() {
     garis_tren: boolean; label?: string;
   } | null>(null);
   // mode periode: triwulanan (default) atau tahunan
+  /* auto-drill-down: indikator provinsi → kab/kota saat provinsi diklik */
+  const VAR_KAB: Record<string, string> = {
+    kemiskinan_p0_prov: "kemiskinan_p0_kab",
+    tpt_prov: "tpt_kab",
+    ipm_prov: "ipm_kab",
+  };
+  const indikatorEfektif =
+    level === "provinsi" && VAR_KAB[indikator] ? VAR_KAB[indikator] : indikator;
+
   const [mode, setMode] = useState<"triwulanan" | "tahunan">("triwulanan");
   // BUG 4: label sektor dari bps_sectors (mis. 2022 → "TOTAL PDRB")
   const [labelSektor, setLabelSektor] = useState<string | null>(null);
@@ -112,7 +121,7 @@ export default function DataEkonomiDaerah() {
   /* ── agregat per provinsi (peta Indonesia) ── */
   useEffect(() => {
     const kat = indikator.startsWith("pdrb_") && sektor ? `&kategori=${encodeURIComponent(sektor)}` : "";
-    fetch(`/api/ekonomi-bps/provinsi?indikator=${indikator}${kat}`)
+    fetch(`/api/ekonomi-bps/provinsi?indikator=${indikatorEfektif}${kat}`)
       .then((r) => r.json())
       .then((d) => {
         // urutkan menurun secara numerik (jangan andalkan urutan dari server)
@@ -151,7 +160,7 @@ export default function DataEkonomiDaerah() {
   /* ── nilai nasional (benchmark) ── */
   useEffect(() => {
     const kat = indikator.startsWith("pdrb_") && sektor ? `&kategori=${encodeURIComponent(sektor)}` : "";
-    fetch(`/api/ekonomi-bps/benchmark?indikator=${indikator}&mode=${mode}${kat}`)
+    fetch(`/api/ekonomi-bps/benchmark?indikator=${indikatorEfektif}&mode=${mode}${kat}`)
       .then((r) => r.json())
       .then((d) => setBenchmark(d.nasional ?? null))
       .catch(() => setBenchmark(null));
@@ -164,7 +173,7 @@ export default function DataEkonomiDaerah() {
       ? (petaProvinsi[kunciPeta(provinsi)] ?? "9999")
       : "9999";
     const kat = indikator.startsWith("pdrb_") && sektor ? `&kategori=${encodeURIComponent(sektor)}` : "";
-    fetch(`/api/ekonomi-bps/tren?kode=${kodeWilayah}&indikator=${indikator}&mode=${mode}${kat}`)
+    fetch(`/api/ekonomi-bps/tren?kode=${kodeWilayah}&indikator=${indikatorEfektif}&mode=${mode}${kat}`)
       .then((r) => r.json())
       .then((d) => setTren(d.titik ?? []))
       .catch(() => setTren([]));
@@ -173,7 +182,7 @@ export default function DataEkonomiDaerah() {
   /* ── daftar sektor (khusus PDRB) ── */
   useEffect(() => {
     if (!indikator.startsWith("pdrb_")) { setDaftarSektor([]); setSektor(""); return; }
-    fetch(`/api/ekonomi-bps/kategori?indikator=${indikator}`)
+    fetch(`/api/ekonomi-bps/kategori?indikator=${indikatorEfektif}`)
       .then((r) => r.json())
       .then((d) => {
         const daftar = (d.kategori ?? []) as { sector_id: number; code: string; label: string }[];
@@ -195,7 +204,7 @@ export default function DataEkonomiDaerah() {
     // province_code 2 digit ("65") → potong 2 digit pertama
     const kodePenuh = petaProvinsi[kunciPeta(provinsi)] ?? provinsi;
     const kodeProv = /^\d{4}$/.test(kodePenuh) ? kodePenuh.slice(0, 2) : kodePenuh;
-    fetch(`/api/ekonomi-bps/perbandingan?indikator=${indikator}&provinsi=${encodeURIComponent(kodeProv)}${kat}`)
+    fetch(`/api/ekonomi-bps/perbandingan?indikator=${indikatorEfektif}&provinsi=${encodeURIComponent(kodeProv)}${kat}`)
       .then((r) => r.json())
       .then((d) => { if (!batal) setPerbandingan(d.data ?? []); })
       .catch((e) => { if (!batal) setGalat(String(e)); })
@@ -306,22 +315,19 @@ export default function DataEkonomiDaerah() {
               <option value="pdrb_tahunan_prov">PDRB (harga berlaku) — Tahunan</option>
             </optgroup>
             <optgroup label="Kemiskinan">
-              <option value="kemiskinan_p0_prov">Kemiskinan (P0) — provinsi</option>
-              <option value="kemiskinan_p0_kab">Kemiskinan (P0) — kabupaten/kota</option>
-              <option value="gini_rasio_prov">Gini Rasio — provinsi</option>
+              <option value="kemiskinan_p0_prov">Kemiskinan (P0)</option>
+              <option value="gini_rasio_prov">Gini Rasio</option>
             </optgroup>
             <optgroup label="Ketenagakerjaan">
-              <option value="tpt_prov">TPT — provinsi</option>
-              <option value="tpt_kab">TPT — kabupaten/kota</option>
+              <option value="tpt_prov">Tingkat Pengangguran Terbuka (TPT)</option>
             </optgroup>
             <optgroup label="IPM">
-              <option value="ipm_prov">IPM — provinsi</option>
-              <option value="ipm_kab">IPM — kabupaten/kota (seri 1996–2013)</option>
+              <option value="ipm_prov">Indeks Pembangunan Manusia (IPM)</option>
             </optgroup>
             <optgroup label="Lainnya">
-              <option value="inflasi_yoy_prov">Inflasi (YoY) — provinsi</option>
-              <option value="penduduk_prov">Jumlah Penduduk — provinsi</option>
-              <option value="kepadatan_prov">Kepadatan Penduduk — provinsi</option>
+              <option value="inflasi_yoy_prov">Inflasi (YoY)</option>
+              <option value="penduduk_prov">Jumlah Penduduk</option>
+              <option value="kepadatan_prov">Kepadatan Penduduk</option>
             </optgroup>
           </select>
           {indikator.startsWith("pdrb_") && daftarSektor.length > 0 && (
@@ -370,7 +376,7 @@ export default function DataEkonomiDaerah() {
       </div>
 
       {/* tata letak 2 kolom: kiri = peta + rincian, kanan = tabel (scroll sendiri) */}
-      <div className="mt-4 grid gap-5 lg:grid-cols-[1.45fr_1fr]">
+      <div className="mt-4 grid gap-5 lg:grid-cols-[1.5fr_1fr]">
         {/* ── kolom kiri ── */}
         <div className="space-y-5">
       {/* peta */}
@@ -409,6 +415,12 @@ export default function DataEkonomiDaerah() {
           </div>
         </div>
         <div className="overflow-hidden rounded-2xl bg-slate-50">
+          {indikatorEfektif === "ipm_kab" && (
+            <div className="mb-2 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11.5px] font-medium text-amber-800">
+              <span>ℹ️</span>
+              <span>Data kab/kota IPM menggunakan seri lama BPS (1996–2013)</span>
+            </div>
+          )}
           <PetaSebaran
             provinsi={provinsi}
             nilai={nilaiPeta}
@@ -652,7 +664,7 @@ export default function DataEkonomiDaerah() {
       </div>
 
       {/* ═══ BAGIAN 2: grid bawah — kiri grafik tren, kanan Ringkasan AI ═══ */}
-      <div className="mt-5 grid gap-5 lg:grid-cols-[1.35fr_1fr]">
+      <div className="mt-5 grid gap-5 lg:grid-cols-[1.5fr_1fr]">
         {/* ── kiri: grafik tren ── */}
         <div className="rounded-[22px] border border-slate-200 bg-white p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
