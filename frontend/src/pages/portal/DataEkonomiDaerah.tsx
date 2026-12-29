@@ -601,11 +601,19 @@ export default function DataEkonomiDaerah() {
                   : perbandingan
                 ).map((r, i) => (
                   <tr key={r.kode_wilayah}
-                    className={
+                    onClick={() => {
+                      if (level !== "indonesia") return;
+                      const nm = r.nama_tampil ?? r.nama_wilayah;
+                      if (nm) {
+                        setProvinsi(nm);
+                        setLevel("provinsi");
+                      }
+                    }}
+                    className={`${
                       sedangDisorot(r, sorot, hover)
                         ? "bg-blue-100 shadow-[inset_4px_0_0_0_#1e3a8a]"
-                        : undefined
-                    }>
+                        : ""
+                    } ${level === "indonesia" ? "cursor-pointer hover:bg-slate-50" : ""}`}>
                     <td className="border-b border-slate-100 px-3 py-2 font-bold text-slate-400">{i + 1}</td>
                     <td className={`border-b border-slate-100 px-3 py-2 ${
                       sedangDisorot(r, sorot, hover) ? "font-extrabold text-blue-950" : "font-semibold text-slate-800"

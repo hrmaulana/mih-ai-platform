@@ -829,20 +829,16 @@ ekonomiBpsRoutes.post("/ai-summary", async (req, res) => {
     let top5Sektor: { kode: string; label: string; nilai: number; kontribusi_persen: number }[] = [];
     if (indicator.startsWith("pdrb")) {
       const qSek = await pool.query(
-        `WITH p AS (
-           SELECT max(v.year) AS th, max(v.quarter_id) AS tw
+        `WITH terbaru AS (
+           SELECT DISTINCT ON (v.sector_id) v.sector_id, v.value
              FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
             WHERE m.kode = $1 AND v.region_code = $2 AND v.sector_id <> 2022
-              AND v.quarter_id <> 35
+              AND v.quarter_id IN (31,32,33,34)
+            ORDER BY v.sector_id, v.year DESC, v.quarter_id DESC
          )
-         SELECT s.code, s.label, v.value
-           FROM bps_values v
-           JOIN bps_metrics m ON m.var_id = v.var_id
-           JOIN bps_sectors s ON s.sector_id = v.sector_id
-           CROSS JOIN p
-          WHERE m.kode = $1 AND v.region_code = $2
-            AND v.sector_id <> 2022 AND v.year = p.th AND v.quarter_id = p.tw
-          ORDER BY v.value DESC LIMIT 5`,
+         SELECT s.code, s.label, t.value
+           FROM terbaru t JOIN bps_sectors s ON s.sector_id = t.sector_id
+          ORDER BY t.value DESC LIMIT 5`,
         [indicator, region_code],
       );
       const total = qSek.rows.reduce((a, x) => a + Number(x.value), 0);
