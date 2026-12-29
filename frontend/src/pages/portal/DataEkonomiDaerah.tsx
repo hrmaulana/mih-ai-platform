@@ -926,6 +926,10 @@ function PetaSebaran({
   /* mode Indonesia: bingkai = seluruh Indonesia */
   const bingkaiIndonesia = { x0: 94, y0: -11, x1: 141, y1: 6 };
 
+  // Kepulauan Seribu memanjang jauh ke utara → bikin peta DKI mengecil.
+  // Default: disembunyikan dari framing; bisa dimunculkan lewat toggle.
+  const [lihatSeribu, setLihatSeribu] = useState(false);
+
   const hasil = useMemo(() => {
     if (mode === "indonesia") {
       return { kotak: bingkaiIndonesia, pad: 0 };
@@ -950,6 +954,9 @@ function PetaSebaran({
     // tidak dapat mengenalinya karena bbox-nya di luar polygon provinsi.
     for (const k of kab) {
       if (!(kunciPeta(k.nama) in nilai)) continue;
+      // Kepulauan Seribu: jangan ikut membingkai peta kecuali diminta,
+      // supaya 5 kota daratan Jakarta tampil besar.
+      if (!lihatSeribu && kunciPeta(k.nama) === "kepulauanseribu") continue;
       kotak = {
         x0: Math.min(kotak.x0, k.bbox[0]), x1: Math.max(kotak.x1, k.bbox[2]),
         y0: Math.min(kotak.y0, k.bbox[1]), y1: Math.max(kotak.y1, k.bbox[3]),
@@ -957,7 +964,7 @@ function PetaSebaran({
     }
     const pad = Math.max(kotak.x1 - kotak.x0, kotak.y1 - kotak.y0) * 0.10;
     return { kotak, pad };
-  }, [prov, kab, provinsi, mode, nilai]);
+  }, [prov, kab, provinsi, mode, nilai, lihatSeribu]);
 
   if (!hasil) {
     return <p className="p-10 text-center text-sm text-slate-500">{pesan}</p>;
@@ -1029,6 +1036,16 @@ function PetaSebaran({
   }
 
   return (
+    <div className="relative">
+      {kab.some((k) => kunciPeta(k.nama) === "kepulauanseribu") && (
+        <button
+          type="button"
+          onClick={() => setLihatSeribu((s) => !s)}
+          className="absolute right-2 top-2 z-10 rounded-full border border-slate-300 bg-white/95 px-3 py-1 text-[11px] font-medium text-slate-700 shadow-sm hover:bg-slate-50"
+        >
+          {lihatSeribu ? "Sembunyikan Kep. Seribu" : "Lihat Kep. Seribu"}
+        </button>
+      )}
     <svg viewBox={`${vx} ${vy} ${vw} ${vh}`}
       className="mx-auto block"
       style={{
@@ -1074,6 +1091,7 @@ function PetaSebaran({
         );
       })}
     </svg>
+    </div>
   );
 }
 
@@ -1223,11 +1241,13 @@ function PanelRingkasanAI({
         <p className="text-[10.5px] leading-relaxed text-slate-400">
           Disusun dari data BPS (sync: {tglSync}) · Hanya untuk analisis pendukung.
         </p>
-        <a
-          href={`/playground?wilayah=${encodeURIComponent(regionNama)}&indikator=${encodeURIComponent(indikator)}&kode=${regionKode}`}
-          className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-blue-950 px-3 py-1.5 text-[11.5px] font-bold text-white transition hover:bg-blue-900">
-          Tanya lebih lanjut di Agen AI →
-        </a>
+        <ChatAi
+          regionKode={regionKode}
+          regionNama={regionNama}
+          indikator={indikator}
+          sectorId={Number(sektor) || 2022}
+          mode={mode}
+        />
       </div>
     </div>
   );
@@ -1326,6 +1346,101 @@ function PanelDetailProvinsi({ kode, nama }: { kode: string; nama: string }) {
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   BAGIAN 3 — Chat tanya-lanjut AI (publik, khusus data BPS)
+   ═══════════════════════════════════════════════════════════════════════ */
+function ChatAi({
+  regionKode, regionNama, indikator, sectorId, mode,
+}: { regionKode: string; regionNama: string; indikator: string; sectorId: number; mode: string }) {
+  const [pesan, setPesan] = useState("");
+  const [kirim, setKirim] = useState(false);
+  const [riwayat, setRiwayat] = useState<{ role: string; content: string }[]>([]);
+  const [galat, setGalat] = useState<string | null>(null);
+
+  const contoh = [
+    "Sektor apa yang paling dominan?",
+    "Bandingkan dengan rata-rata nasional",
+    "Bagaimana tren 4 periode terakhir?",
+  ];
+
+  async function tanya(teks: string) {
+    const t = teks.trim();
+    if (!t || kirim) return;
+    if (t.length > 500) { setGalat("Pertanyaan maksimal 500 karakter."); return; }
+    setGalat(null);
+    setKirim(true);
+    setPesan("");
+    const baru = [...riwayat, { role: "user", content: t }];
+    setRiwayat(baru);
+    try {
+      const r = await fetch("/api/ekonomi-bps/ai-chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          region_code: regionKode, region_nama: regionNama, indicator: indikator,
+          sector_id: sectorId, mode, message: t, history: riwayat.slice(-6),
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d?.galat ?? `HTTP ${r.status}`);
+      setRiwayat([...baru, { role: "assistant", content: String(d.jawaban ?? "") }]);
+    } catch (e) {
+      setGalat((e as Error).message);
+    } finally {
+      setKirim(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 border-t border-slate-100 pt-3">
+      <div className="mb-2 flex flex-wrap gap-1.5">
+        {contoh.map((c) => (
+          <button key={c} type="button" onClick={() => tanya(c)} disabled={kirim}
+            className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10.5px] text-slate-600 transition hover:bg-slate-100 disabled:opacity-50">
+            {c}
+          </button>
+        ))}
+      </div>
+
+      {riwayat.length > 0 && (
+        <div className="mb-2 max-h-[260px] space-y-2 overflow-y-auto">
+          {riwayat.map((m, i) => (
+            <div key={i}
+              className={m.role === "user"
+                ? "rounded-xl bg-blue-50 px-3 py-2 text-[12px] text-blue-900"
+                : "rounded-xl bg-slate-50 px-3 py-2 text-[12.5px] leading-relaxed text-slate-700"}>
+              {m.role === "user" ? m.content : renderMarkdown(m.content)}
+            </div>
+          ))}
+          {kirim && <p className="text-[11px] text-slate-400">Menjawab dari data BPS…</p>}
+        </div>
+      )}
+
+      {galat && <p className="mb-2 rounded-xl bg-amber-50 p-2 text-[11.5px] text-amber-700">{galat}</p>}
+
+      <div className="flex gap-2">
+        <input
+          value={pesan}
+          onChange={(e) => setPesan(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") tanya(pesan); }}
+          maxLength={500}
+          placeholder="Tanya tentang data BPS wilayah ini…"
+          className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2 text-[12.5px] outline-none focus:border-blue-400"
+        />
+        <button type="button" onClick={() => tanya(pesan)} disabled={kirim || !pesan.trim()}
+          style={{ color: "#ffffff" }}
+          className="rounded-xl bg-blue-950 px-3.5 py-2 text-[12px] font-semibold transition hover:bg-blue-900 disabled:opacity-50">
+          Tanya
+        </button>
+      </div>
+
+      <p className="mt-2 text-[10.5px] leading-relaxed text-slate-400">
+        AI hanya menjawab berdasarkan data BPS yang tersimpan di dashboard ini.
+      </p>
     </div>
   );
 }

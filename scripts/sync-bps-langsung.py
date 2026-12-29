@@ -166,7 +166,7 @@ def bersih_nama(nama: str) -> str:
     """
     t = re.sub(r"<[^>]*>", "", nama or "")
     t = re.sub(r"\s+", " ", t).strip()
-    t = re.sub(r"^(PROVINSI|PROV|KABUPATEN|KAB|KOTA)\s+", "", t, flags=re.I)
+    t = re.sub(r"^(PROVINSI|PROV|KABUPATEN|KAB|KODYA|KOTA)\s+", "", t, flags=re.I)
     t = re.sub(r"\s+(PROVINSI|PROV)$", "", t, flags=re.I)
     # Title Case: 'DKI JAKARTA' → 'DKI Jakarta', 'JAWA TENGAH' → 'Jawa Tengah'
     if t.isupper():
