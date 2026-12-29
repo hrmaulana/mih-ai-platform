@@ -679,7 +679,7 @@ ekonomiBpsRoutes.get("/provinsi/:kode/ringkasan", async (req, res) => {
       top5_sektor: top5.map((s: any) => ({
         ...s,
         kontribusi_persen: totalPdrb && totalPdrb > 0
-          ? Math.round((Number(s.nilai) / Number(totalPdrb)) * 10000) / 100
+          ? Math.round((Number(s.value ?? s.nilai) / Number(totalPdrb)) * 10000) / 100
           : 0,
       })),
       total_pdrb: totalPdrb,
