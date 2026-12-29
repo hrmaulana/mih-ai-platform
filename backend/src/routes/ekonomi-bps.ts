@@ -841,7 +841,14 @@ ekonomiBpsRoutes.post("/ai-summary", async (req, res) => {
           ORDER BY t.value DESC LIMIT 5`,
         [indicator, region_code],
       );
-      const total = qSek.rows.reduce((a, x) => a + Number(x.value), 0);
+      const qTot = await pool.query(
+        `SELECT DISTINCT ON (v.sector_id) v.value FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+          WHERE m.kode = $1 AND v.region_code = $2 AND v.sector_id = 2022
+            AND v.quarter_id IN (31,32,33,34)
+          ORDER BY v.sector_id, v.year DESC, v.quarter_id DESC`,
+        [indicator, region_code],
+      );
+      const total = Number(qTot.rows[0]?.value ?? 0) || qSek.rows.reduce((a, x) => a + Number(x.value), 0);
       top5Sektor = qSek.rows.map((x) => ({
         kode: String(x.code ?? ""),
         label: String(x.label ?? ""),
@@ -1043,7 +1050,14 @@ ekonomiBpsRoutes.post("/ai-chat", async (req, res) => {
         ORDER BY v.value DESC LIMIT 5`,
       [indikator, regionCode],
     );
-    const totSek = qSek.rows.reduce((a, x) => a + Number(x.value), 0);
+    const qTot = await pool.query(
+      `SELECT DISTINCT ON (v.sector_id) v.value FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+        WHERE m.kode = $1 AND v.region_code = $2 AND v.sector_id = 2022
+          AND v.quarter_id IN (31,32,33,34)
+        ORDER BY v.sector_id, v.year DESC, v.quarter_id DESC`,
+      [indikator, regionCode],
+    );
+    const totSek = Number(qTot.rows[0]?.value ?? 0) || qSek.rows.reduce((a, x) => a + Number(x.value), 0);
 
     const qNas = await pool.query(
       `SELECT v.value FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
@@ -1107,6 +1121,7 @@ ekonomiBpsRoutes.post("/ai-chat", async (req, res) => {
       "Jawab HANYA berdasarkan data BPS yang diberikan di konteks JSON.\n" +
       "Jangan pernah menyebut data perpustakaan atau mengarang angka yang tidak ada di konteks.\n" +
       "Perhatikan higher_is_better: untuk Gini, Kemiskinan, TPT, Inflasi, angka makin TINGGI = makin BURUK; " +
+  "Untuk INFLASI: angka lebih rendah dari nasional dalam rentang sehat/terkendali (sekitar 1,5%-3,5%) bersifat POSITIF/terkendali - jangan pakai nada peringatan (\"perlu dicermati\"). Deflasi (negatif) atau inflasi sangat tinggi barulah risiko. " +
       "jangan menyebut peringkat atas indikator itu sebagai 'rendah' atau 'baik'.\n" +
       "Jika pertanyaan di luar cakupan data BPS di dashboard ini, tolak dengan sopan dan arahkan " +
       "kembali ke topik ekonomi daerah BPS.\n" +
