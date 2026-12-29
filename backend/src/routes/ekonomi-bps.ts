@@ -863,15 +863,16 @@ async function buildRegionFacts(
        SELECT v.year AS th, v.quarter_id AS tw
          FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
          JOIN bps_regions rg ON rg.code = v.region_code
-        WHERE m.kode = $1 AND rg.level = 'prov'
+        WHERE m.kode = $1 AND rg.level = 'prov' AND rg.code <> '9999'
+          AND v.sector_id = 2022 AND v.quarter_id IN (31,32,33,34)
         ORDER BY v.year DESC, v.quarter_id DESC LIMIT 1
      )
      SELECT count(*) AS n, avg(v.value) AS rata
        FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
        JOIN bps_regions rg ON rg.code = v.region_code
        CROSS JOIN p
-      WHERE m.kode = $1 AND rg.level = 'prov'
-        AND v.year = p.th AND v.quarter_id = p.tw`,
+      WHERE m.kode = $1 AND rg.level = 'prov' AND rg.code <> '9999'
+        AND v.sector_id = 2022 AND v.year = p.th AND v.quarter_id = p.tw`,
     [indicator],
   );
 

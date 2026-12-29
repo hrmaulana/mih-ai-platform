@@ -80,24 +80,25 @@ interface BarisPerbandingan {
   nilai: number | null; satuan: string | null; periode: string; tahun_data: number | null;
 }
 
-function ProfilLengkapWilayah({ data, adalahIndonesia }: { data: any; adalahIndonesia: boolean }) {
-  if (!data || !data.indikator) return null;
-  const daftar = (data.indikator ?? []).slice(0, 12);
+function ProfilLengkapLama({ data, namaWilayah }: { data: any; namaWilayah: string }) {
+  const ind = (data?.indikator ?? []).filter((x: any) => x && x.value !== null && x.value !== undefined);
   return (
     <div className="mt-5 rounded-[22px] border border-slate-200 bg-white p-5">
-      <h2 className="text-sm font-extrabold text-slate-600">
-        Profil Lengkap Wilayah — {data.wilayah ?? "Indonesia"}
-      </h2>
-      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {daftar.map((x: any) => (
-          <div key={x.kode} className="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
-            <div className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">{x.label}</div>
-            <div className="mt-1 text-lg font-extrabold text-blue-950">
-              {x.value ?? x.nilai ?? "\u2014"}{x.unit ? ` ${x.unit}` : x.satuan ? ` ${x.satuan}` : ""}
-            </div>
-            <div className="mt-0.5 text-[10.5px] text-slate-500">
-              {adalahIndonesia ? "Nasional" : (x.rank_nasional ?? x.peringkat) ? `#${x.rank_nasional ?? x.peringkat}/38` : "\u2014"}
-            </div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-extrabold text-slate-600">Profil Lengkap — {namaWilayah}</h2>
+        <span className="text-[11px] font-semibold text-slate-400">semua indikator tersedia · peringkat nasional</span>
+      </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {ind.map((x: any, i: number) => (
+          <div key={i} className="rounded-2xl border border-slate-200 px-4 py-3">
+            <p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">{String(x.label)}</p>
+            <p className="mt-1 text-lg font-extrabold leading-tight text-blue-950">
+              {Number(x.value).toLocaleString("id-ID", { maximumFractionDigits: 2 })}
+            </p>
+            <p className="text-[11px] font-semibold text-slate-500">{String(x.unit ?? "")}</p>
+            <p className="mt-1 text-[10.5px] font-bold text-slate-400">
+              {x.rank_nasional ? `#${x.rank_nasional} dari ${x.total_provinsi} provinsi · ${x.year}` : `Nasional · ${x.year}`}
+            </p>
           </div>
         ))}
       </div>
@@ -105,37 +106,42 @@ function ProfilLengkapWilayah({ data, adalahIndonesia }: { data: any; adalahIndo
   );
 }
 
-function RincianWilayah({ data }: { data: any }) {
-  const sek = data?.top5_sektor ?? data?.sektor ?? [];
-  if (!sek.length) return null;
-  const maks = Math.max(...sek.map((s: any) => Number(s.kontribusi_persen) || 0));
+function Top5SektorLama({ data }: { data: any }) {
+  const top5 = (data?.top5_sektor ?? data?.sektor ?? []).slice(0, 5);
+  if (!top5.length) return null;
+  const maksTop = Math.max(...top5.map((s: any) => Number(s.value) || 0), 1);
+  const total = Number(data?.total_pdrb) || 0;
   return (
     <div className="mt-5 rounded-[22px] border border-slate-200 bg-white p-5">
-      <h2 className="text-sm font-extrabold text-slate-600">Rincian Wilayah — Top 5 Sektor PDRB</h2>
-      <div className="mt-3 space-y-3">
-        {sek.map((s: any) => {
-          const pct = Number(s.kontribusi_persen) || 0;
-          const lebar = maks > 0 ? Math.round((pct / maks) * 100) : 0;
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-extrabold text-slate-600">Top 5 Sektor PDRB (lapangan usaha)</h2>
+        <span className="text-[11px] font-semibold text-slate-400">angka triwulanan berjalan</span>
+      </div>
+      <div className="space-y-2">
+        {top5.map((s: any, i: number) => {
+          const v = Number(s.value);
+          const pct = (v / maksTop) * 100;
+          const porsi = total > 0 ? (v / total) * 100 : 0;
           return (
-            <div key={s.kode}>
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="text-[11.5px] font-semibold text-slate-700">{s.label}</span>
-                <span className="shrink-0 text-[11.5px] font-extrabold text-blue-900">{pct.toLocaleString("id-ID", { maximumFractionDigits: 2 })}%</span>
+            <div key={i}>
+              <div className="mb-1 flex items-center justify-between text-[11.5px]">
+                <span className="font-semibold text-slate-700">{String(s.label)}</span>
+                <span className="font-bold text-slate-600">
+                  {v.toLocaleString("id-ID", { maximumFractionDigits: 2 })}
+                  <span className="ml-2 font-semibold text-slate-400">{porsi.toFixed(1)}%</span>
+                </span>
               </div>
-              <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                <div className="h-full rounded-full bg-blue-600" style={{ width: `${Math.max(2, lebar)}%` }} />
+              <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                <div className="h-full rounded-full bg-blue-600" style={{ width: `${pct}%` }} />
               </div>
             </div>
           );
         })}
       </div>
-      <p className="mt-3 text-[10.5px] leading-relaxed text-slate-500">
-        Kontribusi dihitung terhadap TOTAL PDRB (sektor 2022) pada periode yang sama.
-        {data.sementara ? " Angka tahun berjalan bersifat sementara." : ""}
-      </p>
     </div>
   );
 }
+
 
 export default function DataEkonomiDaerah() {
   const [indikator, setIndikator] = useState<Indikator>("pdrb_triwulanan_adhb");
@@ -158,6 +164,8 @@ export default function DataEkonomiDaerah() {
   // mode periode: triwulanan (default) atau tahunan
   /* auto-drill-down: indikator provinsi → kab/kota saat provinsi diklik */
   const VAR_KAB: Record<string, string> = {
+    pdrb_triwulanan_adhb: "pdrb_triwulanan_adhb_kab",
+    pdrb_triwulanan_adhk: "pdrb_triwulanan_adhk_kab",
     kemiskinan_p0_prov: "kemiskinan_p0_kab",
     tpt_prov: "tpt_kab",
     ipm_prov: "ipm_kab",
@@ -732,7 +740,7 @@ export default function DataEkonomiDaerah() {
 
       {/* ═══ BAGIAN 2: grid bawah — kiri grafik tren, kanan Ringkasan AI ═══ */}
       {/* ══ BARIS 2 — Profil Lengkap Wilayah (full width) ══ */}
-      <ProfilLengkapWilayah data={ringkasanProv} adalahIndonesia={level === "indonesia"} />
+      <ProfilLengkapLama data={ringkasanProv} namaWilayah={level === "indonesia" ? "Indonesia" : rapikanNama(String(provinsi))} />
 
       {/* ══ BARIS 3 — Ringkasan AI + Chat (kiri) | Rincian Wilayah (kanan) ══ */}
       <div className="mt-5 grid gap-5 lg:grid-cols-[1.5fr_1fr]">
@@ -745,7 +753,7 @@ export default function DataEkonomiDaerah() {
           mode={mode}
         />
         {/* ── kanan: Rincian Wilayah (Top 5 Sektor) ── */}
-        <RincianWilayah data={ringkasanProv} />
+        <Top5SektorLama data={ringkasanProv} />
       </div>
 
       {/* ══ BARIS 4 — Grafik Tren (full width) ══ */}
@@ -1412,7 +1420,7 @@ function PanelDetailProvinsi({ kode, nama }: { kode: string; nama: string }) {
             ))}
           </div>
 
-          {top5.length > 0 && (
+          {false && (
             <div className="mt-5">
               <h3 className="mb-2 text-[12px] font-extrabold uppercase tracking-wide text-slate-500">
                 Top 5 Sektor PDRB (lapangan usaha)
