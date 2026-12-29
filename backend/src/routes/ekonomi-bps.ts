@@ -766,6 +766,19 @@ ekonomiBpsRoutes.post("/ai-summary", async (req, res) => {
                 avg(value) AS rata, sum(value) AS jumlah, max(year) AS year, max(fetched_at) AS fetched_at
            FROM terbaru GROUP BY kode`,
       );
+      // angka NASIONAL RESMI BPS (baris 9999) — dipakai bila tersedia agar
+      // konsisten dengan badge & garis tren
+      const qNas = await pool.query(
+        `WITH nas AS (
+           SELECT DISTINCT ON (m.kode) m.kode, v.value, v.year, v.fetched_at
+             FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+            WHERE v.region_code = '9999' AND v.sector_id IN (0, 2022, 434, 189, 585, 530)
+            ORDER BY m.kode, v.year DESC, v.quarter_id DESC
+         )
+         SELECT * FROM nas`,
+      );
+      const nasional: Record<string, number> = {};
+      for (const x of qNas.rows) nasional[x.kode] = angka(x.value) as number;
       const labelMap: Record<string, string> = {
         pdrb_triwulanan_adhb: "PDRB Triwulanan (ADHB)",
         pdrb_tahunan_prov: "PDRB Tahunan",
@@ -777,7 +790,8 @@ ekonomiBpsRoutes.post("/ai-summary", async (req, res) => {
       indikator = q.rows.map((x) => ({
         var_id: x.kode,
         label: labelMap[x.kode] ?? x.kode,
-        value: x.kode.startsWith("pdrb") || x.kode === "penduduk_prov" ? angka(x.jumlah) : angka(x.rata),
+        value: nasional[x.kode] ?? (x.kode.startsWith("pdrb") || x.kode === "penduduk_prov" ? angka(x.jumlah) : angka(x.rata)),
+        sumber_angka: nasional[x.kode] !== undefined ? "nasional_resmi_bps" : "agregat_38_provinsi",
         year: x.year,
         total_provinsi: Number(x.total_provinsi),
         fetched_at: x.fetched_at,
