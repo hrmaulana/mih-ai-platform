@@ -665,6 +665,7 @@ ekonomiBpsRoutes.get("/provinsi/:kode/ringkasan", async (req, res) => {
       `SELECT SUM(v.value) AS value, v.year, v.quarter_id
          FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
         WHERE m.kode = 'pdrb_triwulanan_adhb' AND ($1 = '9999' OR v.region_code = $1) AND v.sector_id = 2022
+          AND v.quarter_id IN (31,32,33,34)
         GROUP BY v.year, v.quarter_id
         ORDER BY v.year DESC, v.quarter_id DESC LIMIT 1`,
       [kode],

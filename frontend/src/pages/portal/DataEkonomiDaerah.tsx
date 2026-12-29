@@ -92,9 +92,11 @@ function ProfilLengkapWilayah({ data, adalahIndonesia }: { data: any; adalahIndo
         {daftar.map((x: any) => (
           <div key={x.kode} className="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
             <div className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">{x.label}</div>
-            <div className="mt-1 text-lg font-extrabold text-blue-950">{x.nilai}</div>
+            <div className="mt-1 text-lg font-extrabold text-blue-950">
+              {x.value ?? x.nilai ?? "\u2014"}{x.unit ? ` ${x.unit}` : x.satuan ? ` ${x.satuan}` : ""}
+            </div>
             <div className="mt-0.5 text-[10.5px] text-slate-500">
-              {adalahIndonesia ? "Nasional" : x.peringkat ? `#${x.peringkat}/38` : "\u2014"}
+              {adalahIndonesia ? "Nasional" : (x.rank_nasional ?? x.peringkat) ? `#${x.rank_nasional ?? x.peringkat}/38` : "\u2014"}
             </div>
           </div>
         ))}
