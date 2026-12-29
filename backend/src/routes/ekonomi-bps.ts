@@ -999,24 +999,43 @@ ekonomiBpsRoutes.post("/ai-summary", async (req, res) => {
     // ── Top 5 sektor PDRB wilayah aktif (dari DB, bukan karangan) ──
     let top5Sektor: { kode: string; label: string; nilai: number; kontribusi_persen: number }[] = [];
     if (indicator.startsWith("pdrb")) {
+      // untuk 9999 (Indonesia): SUM 38 provinsi (var triwulanan tak punya baris 9999)
+      const isNasional = region_code === "9999";
       const qSek = await pool.query(
-        `WITH terbaru AS (
-           SELECT DISTINCT ON (v.sector_id) v.sector_id, v.value
-             FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
-            WHERE m.kode = $1 AND v.region_code = $2 AND v.sector_id <> 2022
-              AND v.quarter_id IN (31,32,33,34)
-            ORDER BY v.sector_id, v.year DESC, v.quarter_id DESC
-         )
-         SELECT s.code, s.label, t.value
-           FROM terbaru t JOIN bps_sectors s ON s.sector_id = t.sector_id
-          ORDER BY t.value DESC LIMIT 5`,
+        isNasional
+          ? `WITH terbaru AS (
+               SELECT v.sector_id, SUM(v.value) AS value
+                 FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+                 JOIN bps_regions rg ON rg.code = v.region_code
+                WHERE m.kode = $1 AND rg.level = 'prov' AND v.sector_id <> 2022
+                  AND v.quarter_id IN (31,32,33,34)
+                GROUP BY v.sector_id
+             )
+             SELECT s.code, s.label, t.value
+               FROM terbaru t JOIN bps_sectors s ON s.sector_id = t.sector_id
+              ORDER BY t.value DESC LIMIT 5`
+          : `WITH terbaru AS (
+               SELECT DISTINCT ON (v.sector_id) v.sector_id, v.value
+                 FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+                WHERE m.kode = $1 AND v.region_code = $2 AND v.sector_id <> 2022
+                  AND v.quarter_id IN (31,32,33,34)
+                ORDER BY v.sector_id, v.year DESC, v.quarter_id DESC
+             )
+             SELECT s.code, s.label, t.value
+               FROM terbaru t JOIN bps_sectors s ON s.sector_id = t.sector_id
+              ORDER BY t.value DESC LIMIT 5`,
         [indicator, region_code],
       );
       const qTot = await pool.query(
-        `SELECT DISTINCT ON (v.sector_id) v.value FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
-          WHERE m.kode = $1 AND v.region_code = $2 AND v.sector_id = 2022
-            AND v.quarter_id IN (31,32,33,34)
-          ORDER BY v.sector_id, v.year DESC, v.quarter_id DESC`,
+        isNasional
+          ? `SELECT SUM(v.value) AS value FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+               JOIN bps_regions rg ON rg.code = v.region_code
+              WHERE m.kode = $1 AND rg.level = 'prov' AND v.sector_id = 2022
+                AND v.quarter_id IN (31,32,33,34)`
+          : `SELECT DISTINCT ON (v.sector_id) v.value FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+              WHERE m.kode = $1 AND v.region_code = $2 AND v.sector_id = 2022
+                AND v.quarter_id IN (31,32,33,34)
+              ORDER BY v.sector_id, v.year DESC, v.quarter_id DESC`,
         [indicator, region_code],
       );
       const total = Number(qTot.rows[0]?.value ?? 0) || qSek.rows.reduce((a, x) => a + Number(x.value), 0);
