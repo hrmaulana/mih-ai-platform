@@ -368,7 +368,7 @@ export default function DataEkonomiDaerah() {
   // peta: level Indonesia → agregat provinsi; level provinsi → nilai kabupaten
   const nilaiPeta = useMemo(() => {
     const m: Record<string, number> = {};
-    if (level === "indonesia") {
+    if (level === "indonesia" || perbandingan.length <= 1) {
       for (const r of agregatProvinsi) {
         if (r.nilai === null || r.nilai === undefined) continue;
         const alias = ALIAS_PROVINSI_SEMUA[r.provinsi.toLowerCase().trim()];
@@ -461,7 +461,7 @@ export default function DataEkonomiDaerah() {
           nilai2={ringkas?.terendah ? fmt(ringkas.terendah.nilai) : "—"} satuan={SATUAN[indikator]} />
         <Kartu label={level === "indonesia" ? "Provinsi berdata" : "Wilayah berdata"}
           nilai={String(ringkas?.jumlah ?? 0)}
-          satuan={level === "indonesia" ? "provinsi" : "kabupaten/kota"} />
+          satuan={level === "indonesia" || perbandingan.length <= 1 ? "provinsi" : "kabupaten/kota"} />
       </div>
 
       {/* tata letak 2 kolom: kiri = peta + rincian, kanan = tabel (scroll sendiri) */}
