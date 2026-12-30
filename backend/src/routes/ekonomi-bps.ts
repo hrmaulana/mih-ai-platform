@@ -140,6 +140,8 @@ const SEKTOR_DEFAULT: Record<string, number> = {
   gini_rasio_prov: 189,          // 98: 189 Perkotaan / 190 Perdesaan / 191 Total
   tpt_prov: 0,
   tpt_kab: 585,                  // 2824: 585 Jumlah
+  inflasi_yoy_prov: 0,           // 2263: 0 = total (tanpa sector)
+  inflasi_mtm_prov: 0,           // 2262: 0 = total (tanpa sector)
 };
 
 async function periodeTerbaru(kode: string, sektorDiminta: number | null = null) {
@@ -306,8 +308,8 @@ ekonomiBpsRoutes.get("/perbandingan", async (req, res) => {
       WHERE m.kode = $1 AND ($2::int IS NULL OR v.sector_id = $2)
         AND v.year = $3
         AND (CASE WHEN $6::boolean THEN v.quarter_id = 0 ELSE v.quarter_id = $4 END)
-        AND length(r.code) = 4 AND r.code NOT LIKE '%00'
-        AND r.province_code = $5
+        AND length(r.code) = 4 AND r.level = 'prov'
+        AND ($5 = '' OR r.province_code = $5)
         AND ${BUKAN_AGREGAT}
       ORDER BY v.value DESC NULLS LAST`,
     [kode, sektor, p.year, p.quarter_id, provinsi, INDIKATOR_TAHUNAN.has(kodeDiminta)],
