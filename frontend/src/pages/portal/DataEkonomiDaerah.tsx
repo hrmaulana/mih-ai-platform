@@ -327,7 +327,7 @@ export default function DataEkonomiDaerah() {
   /* ── data yang ditampilkan tabel (dipakai ringkas, KPI, bar & peta) ── */
   const sumber = useMemo(() => {
     // level Indonesia → ringkasan antar provinsi; level provinsi → antar kabupaten
-    return level === "indonesia"
+    return level === "indonesia" || perbandingan.length <= 1
       ? agregatProvinsi.map((x) => ({
           nama_wilayah: x.provinsi,
           nama_tampil: x.provinsi,
@@ -1193,8 +1193,8 @@ function PetaSebaran({
         return (
           <path key={`${k.nama}-${i}`} d={k.d}
             fill={aktif ? "#1e3a8a" : isi}
-            stroke={aktif ? "#0f172a" : diHover ? "#1d4ed8" : "#ffffff"}
-            strokeWidth={aktif ? 2 : diHover ? 2 : 1}
+            stroke={aktif ? "#1e3a8a" : diHover ? "#1d4ed8" : "#ffffff"}
+            strokeWidth={aktif ? 2.5 : diHover ? 2 : 1}
             vectorEffect="non-scaling-stroke"
             className="cursor-pointer transition-[fill,stroke]"
             onClick={() => onPilih(aktif ? null : k.nama)}
