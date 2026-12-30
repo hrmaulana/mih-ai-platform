@@ -516,7 +516,7 @@ export default function DataEkonomiDaerah() {
             terpilih={sorot}
             onPilih={setSorot}
             onHover={setHover}
-            mode={perbandingan.length > 0 ? level : "indonesia"}
+            mode={perbandingan.length > 1 ? level : "indonesia"}
             onKlikProvinsi={(nama) => {
               // nama dari peta bisa berbeda dari nama BPS → samakan dulu
               const keBps = ALIAS_BPS[nama.toLowerCase().trim()] ?? nama;

@@ -308,8 +308,10 @@ ekonomiBpsRoutes.get("/perbandingan", async (req, res) => {
       WHERE m.kode = $1 AND ($2::int IS NULL OR v.sector_id = $2)
         AND v.year = $3
         AND (CASE WHEN $6::boolean THEN v.quarter_id = 0 ELSE v.quarter_id = $4 END)
-        AND length(r.code) = 4 AND r.level = 'prov'
-        AND ($5 = '' OR r.province_code = $5)
+        AND (CASE WHEN $5 = ''
+                  THEN (length(r.code) = 4 AND r.level = 'prov')
+                  ELSE (r.level = 'kab' AND r.province_code = $5)
+             END)
         AND ${BUKAN_AGREGAT}
       ORDER BY v.value DESC NULLS LAST`,
     [kode, sektor, p.year, p.quarter_id, provinsi, INDIKATOR_TAHUNAN.has(kodeDiminta)],
