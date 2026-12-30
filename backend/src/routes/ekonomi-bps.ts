@@ -82,6 +82,13 @@ function labelPeriode(q: number | null | undefined): string {
   if (!q) return "";
   if (TRIWULAN[q]) return TRIWULAN[q];
   if (BULAN[q]) return BULAN[q];
+  const KHUSUS: Record<number, string> = {
+    13: "Tahunan",
+    61: "Maret", 62: "September", 63: "Tahunan",
+    189: "Februari", 190: "Agustus", 191: "Tahunan",
+    0: "Tahunan",
+  };
+  if (KHUSUS[q]) return KHUSUS[q];
   return "";   // periode BPS yang tidak dikenali → cukup tampilkan tahunnya
 }
 
@@ -142,10 +149,7 @@ async function periodeTerbaru(kode: string, sektorDiminta: number | null = null)
        FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
       WHERE m.kode = $1
         AND ($2::int IS NULL OR v.sector_id = $2)
-        AND v.sector_id = COALESCE($2::int, (
-              SELECT v2.sector_id FROM bps_values v2
-                JOIN bps_metrics m2 ON m2.var_id = v2.var_id
-               WHERE m2.kode = $1 ORDER BY v2.sector_id LIMIT 1))
+        AND v.quarter_id IN (0,1,2,3,4,5,6,7,8,9,10,11,12,31,32,33,34,61,62,189,190)
       ORDER BY v.year DESC, v.quarter_id DESC
       LIMIT 1`,
     [kode, sektor],
@@ -354,6 +358,7 @@ ekonomiBpsRoutes.get("/benchmark", async (req, res) => {
             m.satuan, m.kategori
        FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
       WHERE m.kode = $1 AND v.region_code = '9999' AND v.sector_id = $2
+        AND v.quarter_id IN (0,1,2,3,4,5,6,7,8,9,10,11,12,31,32,33,34,61,62,189,190)
       ORDER BY v.year DESC, v.quarter_id DESC
       LIMIT 1`,
     [kode, sektor],
@@ -365,7 +370,7 @@ ekonomiBpsRoutes.get("/benchmark", async (req, res) => {
   let labelNasional = "Nasional";
   let baris = r.rows[0];
 
-  if (!baris && kode.startsWith("pdrb")) {
+  if (!baris) {
     const agg = await pool.query(
       `SELECT sum(v.value) AS nilai, max(v.year) AS tahun_data,
               max(v.quarter_id) AS triwulan, max(m.satuan) AS satuan,
@@ -375,11 +380,11 @@ ekonomiBpsRoutes.get("/benchmark", async (req, res) => {
           AND (v.year, v.quarter_id) = (SELECT v2.year, v2.quarter_id FROM bps_values v2
                           JOIN bps_metrics m2 ON m2.var_id = v2.var_id
                          WHERE m2.kode = $1 AND v2.sector_id = $2
-                           AND v2.quarter_id IN (31,32,33,34)
+                           AND v2.quarter_id = ANY($3::int[])
                          ORDER BY v2.year DESC, v2.quarter_id DESC LIMIT 1)
           AND (length(v.region_code) = 2 OR v.region_code LIKE '%00')
           AND v.region_code <> '9999'`,
-      [kode, sektor],
+      [kode, sektor, kode.includes("inflasi") ? [1,2,3,4,5,6,7,8,9,10,11,12] : [31,32,33,34]],
     );
     if (agg.rows[0]?.nilai) {
       baris = agg.rows[0];
@@ -519,9 +524,13 @@ ekonomiBpsRoutes.get("/tren", async (req, res) => {
   const sektor2 = mode === "tahunan" && ind.startsWith("pdrb") ? 530 : sektor;
 
   // BUG 3: mode triwulanan HANYA quarter 31..34 (35 = "Tahunan" → lonjakan palsu)
-  const filterQ = mode === "tahunan" || INDIKATOR_TAHUNAN.has(ind2)
-    ? "AND v.quarter_id = 0"
-    : "AND v.quarter_id IN (31,32,33,34)";
+  const filterQ = mode === "bulanan"
+    ? "AND v.quarter_id BETWEEN 1 AND 12"
+    : mode === "semesteran"
+      ? (ind2 === "tpt_prov" ? "AND v.quarter_id IN (189,190)" : "AND v.quarter_id IN (61,62)")
+      : mode === "tahunan" || INDIKATOR_TAHUNAN.has(ind2)
+        ? "AND v.quarter_id = 0"
+        : "AND v.quarter_id IN (31,32,33,34)";
 
   let r = await pool.query(
     `SELECT v.year, v.quarter_id, v.value
@@ -562,7 +571,9 @@ ekonomiBpsRoutes.get("/tren", async (req, res) => {
     triwulan: x.quarter_id,
     periode: mode === "tahunan"
       ? String(x.year)
-      : [x.year, labelPeriode(x.quarter_id as number)].filter(Boolean).join(" "),
+      : mode === "bulanan"
+        ? `${BULAN[x.quarter_id as number] ?? ""} ${x.year}`.trim()
+        : [x.year, labelPeriode(x.quarter_id as number)].filter(Boolean).join(" "),
     nilai: angka(x.value),
   }));
 

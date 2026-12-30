@@ -15,7 +15,7 @@ type Indikator =
   | "kemiskinan_p0_prov" | "kemiskinan_p0_kab" | "gini_rasio_prov"
   | "tpt_prov" | "tpt_kab"
   | "ipm_prov" | "ipm_kab"
-  | "inflasi_yoy_prov" | "penduduk_prov" | "kepadatan_prov";
+  | "inflasi_yoy_prov" | "inflasi_mtm_prov" | "penduduk_prov" | "kepadatan_prov";
 
 /** BUG 1: indikator berdata TAHUNAN (quarter_id = 0) — toggle dipaksa Tahunan */
 const INDIKATOR_TAHUNAN = new Set([
@@ -42,6 +42,7 @@ const LABEL: Record<string, string> = {
   ipm_prov: "Indeks Pembangunan Manusia",
   ipm_kab: "Indeks Pembangunan Manusia (seri 1996–2013)",
   inflasi_yoy_prov: "Inflasi (YoY)",
+  inflasi_mtm_prov: "Inflasi (M-to-M)",
   penduduk_prov: "Jumlah Penduduk",
   kepadatan_prov: "Kepadatan Penduduk",
 };
@@ -173,7 +174,18 @@ export default function DataEkonomiDaerah() {
   const indikatorEfektif =
     level === "provinsi" && VAR_KAB[indikator] ? VAR_KAB[indikator] : indikator;
 
-  const [mode, setMode] = useState<"triwulanan" | "tahunan">("triwulanan");
+  const [mode, setMode] = useState<"triwulanan" | "tahunan" | "bulanan" | "semesteran">("triwulanan");
+
+  /* mode yang tersedia per indikator (toggle adaptif) */
+  const MODES_PER: Record<string, string[]> = {
+    pdrb_triwulanan_adhb: ["triwulanan", "tahunan"],
+    pdrb_triwulanan_adhk: ["triwulanan", "tahunan"],
+    inflasi_yoy_prov: ["bulanan", "tahunan"],
+    inflasi_mtm_prov: ["bulanan", "tahunan"],
+    kemiskinan_p0_prov: ["semesteran", "tahunan"],
+    tpt_prov: ["semesteran", "tahunan"],
+  };
+  const modeTersedia = MODES_PER[indikator] ?? (INDIKATOR_TAHUNAN.has(indikator) ? ["tahunan"] : ["tahunan"]);
   // BUG 4: label sektor dari bps_sectors (mis. 2022 → "TOTAL PDRB")
   const [labelSektor, setLabelSektor] = useState<string | null>(null);
   const [perbandingan, setPerbandingan] = useState<BarisPerbandingan[]>([]);
@@ -220,7 +232,8 @@ export default function DataEkonomiDaerah() {
 
   /* ── BUG 1: indikator tahunan → otomatis mode Tahunan ── */
   useEffect(() => {
-    if (INDIKATOR_TAHUNAN.has(indikator)) setMode("tahunan");
+    const tersedia = MODES_PER[indikator] ?? ["tahunan"];
+    setMode(tersedia[0] as any);
   }, [indikator]);
 
   /* ── nilai nasional (benchmark) ── */
@@ -401,6 +414,7 @@ export default function DataEkonomiDaerah() {
             </optgroup>
             <optgroup label="Lainnya">
               <option value="inflasi_yoy_prov">Inflasi (YoY)</option>
+              <option value="inflasi_mtm_prov">Inflasi (M-to-M)</option>
               <option value="penduduk_prov">Jumlah Penduduk</option>
               <option value="kepadatan_prov">Kepadatan Penduduk</option>
             </optgroup>
@@ -415,8 +429,8 @@ export default function DataEkonomiDaerah() {
           )}
           {/* toggle periode: triwulanan / tahunan */}
           <div className="flex h-10 items-center rounded-full border border-slate-300 bg-white p-1">
-            {(["triwulanan", "tahunan"] as const).map((m) => (
-              <button key={m} onClick={() => setMode(m)}
+            {(modeTersedia as string[]).map((m) => (
+              <button key={m} onClick={() => setMode(m as any)}
                 className={`h-8 rounded-full px-4 text-sm font-bold capitalize transition-colors ${
                   mode === m ? "bg-blue-900 text-white" : "text-slate-600 hover:bg-slate-50"
                 }`}>
