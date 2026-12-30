@@ -922,7 +922,7 @@ function GrafikTren({
     return <p className="text-sm text-slate-500">Data tren belum cukup untuk digambarkan.</p>;
   }
   // BUG 3: padding kiri cukup untuk angka panjang (mis. 1.234.567,89)
-  const L = 980, T = 240, PAD = { k: 96, ka: 20, a: 18, b: 38 };
+  const L = 1040, T = 240, PAD = { k: 96, ka: 62, a: 18, b: 38 };
   const nilai = ada.map((t) => t.nilai);
   const garisNasional = benchmark?.garis_tren && benchmark.nilai !== null ? benchmark.nilai : null;
   const min = Math.min(...nilai, ...(garisNasional !== null ? [garisNasional] : []));

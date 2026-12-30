@@ -372,9 +372,11 @@ ekonomiBpsRoutes.get("/benchmark", async (req, res) => {
               max(m.kategori) AS kategori, count(DISTINCT v.region_code) AS wilayah
          FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
         WHERE m.kode = $1 AND v.sector_id = $2
-          AND v.year = (SELECT max(v2.year) FROM bps_values v2
+          AND (v.year, v.quarter_id) = (SELECT v2.year, v2.quarter_id FROM bps_values v2
                           JOIN bps_metrics m2 ON m2.var_id = v2.var_id
-                         WHERE m2.kode = $1 AND v2.sector_id = $2)
+                         WHERE m2.kode = $1 AND v2.sector_id = $2
+                           AND v2.quarter_id IN (31,32,33,34)
+                         ORDER BY v2.year DESC, v2.quarter_id DESC LIMIT 1)
           AND (length(v.region_code) = 2 OR v.region_code LIKE '%00')
           AND v.region_code <> '9999'`,
       [kode, sektor],
@@ -594,6 +596,7 @@ ekonomiBpsRoutes.get("/provinsi/:kode/ringkasan", async (req, res) => {
   try {
     const hasil: Record<string, unknown>[] = [];
 
+    const isNas = kode === '9999';
     for (const ind of INDIKATOR_RINGKASAN) {
       // ambil nilai terbaru provinsi ini + peringkat nasional
       const q = await pool.query(
@@ -615,7 +618,25 @@ ekonomiBpsRoutes.get("/provinsi/:kode/ringkasan", async (req, res) => {
         [ind.kode, ind.sektor, kode],
       );
       const r0 = q.rows[0];
-      if (!r0) continue;
+      if (!r0) {
+        if (isNas) {
+          const agg = await pool.query(
+            `SELECT sum(v.value) AS value, max(v.year) AS year, max(v.quarter_id) AS quarter_id
+               FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
+              WHERE m.kode = $1 AND v.sector_id = $2
+                AND v.quarter_id = (SELECT max(v3.quarter_id) FROM bps_values v3
+                        JOIN bps_metrics m3 ON m3.var_id = v3.var_id
+                       WHERE m3.kode = $1 AND v3.sector_id = $2 AND v3.quarter_id IN (31,32,33,34))`,
+            [ind.kode, ind.sektor]);
+          const a = agg.rows[0];
+          if (a?.value) {
+            hasil.push({ var_id: ind.kode, label: ind.label, value: angka(a.value),
+              unit: ind.unit, year: a.year, quarter_id: a.quarter_id,
+              rank_nasional: null, total_provinsi: 38, nilai_nasional: null, fetched_at: null });
+          }
+        }
+        continue;
+      }
       hasil.push({
         var_id: ind.kode,
         label: ind.label,
