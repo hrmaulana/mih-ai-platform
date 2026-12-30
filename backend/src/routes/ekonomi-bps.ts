@@ -303,7 +303,7 @@ ekonomiBpsRoutes.get("/perbandingan", async (req, res) => {
        FROM bps_values v
        JOIN bps_metrics m ON m.var_id = v.var_id
        JOIN bps_regions r ON r.code   = v.region_code
-      WHERE m.kode = $1 AND v.sector_id = $2
+      WHERE m.kode = $1 AND ($2::int IS NULL OR v.sector_id = $2)
         AND v.year = $3
         AND (CASE WHEN $6::boolean THEN v.quarter_id = 0 ELSE v.quarter_id = $4 END)
         AND length(r.code) = 4 AND r.code NOT LIKE '%00'
