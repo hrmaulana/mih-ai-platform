@@ -621,18 +621,21 @@ ekonomiBpsRoutes.get("/provinsi/:kode/ringkasan", async (req, res) => {
       if (!r0) {
         if (isNas) {
           const agg = await pool.query(
-            `SELECT sum(v.value) AS value, max(v.year) AS year, max(v.quarter_id) AS quarter_id
+            `SELECT sum(v.value) AS value, v.year, v.quarter_id
                FROM bps_values v JOIN bps_metrics m ON m.var_id = v.var_id
               WHERE m.kode = $1 AND v.sector_id = $2
-                AND v.quarter_id = (SELECT max(v3.quarter_id) FROM bps_values v3
+                AND v.quarter_id IN (31,32,33,34)
+                AND (v.year, v.quarter_id) = (SELECT v3.year, v3.quarter_id FROM bps_values v3
                         JOIN bps_metrics m3 ON m3.var_id = v3.var_id
-                       WHERE m3.kode = $1 AND v3.sector_id = $2 AND v3.quarter_id IN (31,32,33,34))`,
+                       WHERE m3.kode = $1 AND v3.sector_id = $2 AND v3.quarter_id IN (31,32,33,34)
+                       ORDER BY v3.year DESC, v3.quarter_id DESC LIMIT 1)
+              GROUP BY v.year, v.quarter_id`,
             [ind.kode, ind.sektor]);
           const a = agg.rows[0];
           if (a?.value) {
             hasil.push({ var_id: ind.kode, label: ind.label, value: angka(a.value),
               unit: ind.unit, year: a.year, quarter_id: a.quarter_id,
-              rank_nasional: null, total_provinsi: 38, nilai_nasional: null, fetched_at: null });
+              kodeWilayah: kode, rank_nasional: null, total_provinsi: 38, nilai_nasional: null, fetched_at: null });
           }
         }
         continue;
@@ -644,7 +647,8 @@ ekonomiBpsRoutes.get("/provinsi/:kode/ringkasan", async (req, res) => {
         unit: ind.unit,
         year: r0.year,
         quarter_id: r0.quarter_id,
-        rank_nasional: Number(r0.rank_nasional),
+        kodeWilayah: kode,
+        rank_nasional: isNas ? null : Number(r0.rank_nasional),
         total_provinsi: Number(r0.total_provinsi),
         nilai_nasional: r0.nilai_nasional === null ? null : angka(r0.nilai_nasional),
         fetched_at: r0.fetched_at,

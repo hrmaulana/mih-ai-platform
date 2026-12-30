@@ -97,7 +97,7 @@ function ProfilLengkapLama({ data, namaWilayah }: { data: any; namaWilayah: stri
             </p>
             <p className="text-[11px] font-semibold text-slate-500">{String(x.unit ?? "")}</p>
             <p className="mt-1 text-[10.5px] font-bold text-slate-400">
-              {x.rank_nasional ? `#${x.rank_nasional} dari ${x.total_provinsi} provinsi · ${x.year}` : `Nasional · ${x.year}`}
+              {x.rank_nasional == null ? `Nasional · ${x.year}` : `#${x.rank_nasional} dari ${x.total_provinsi} provinsi · ${x.year}`}
             </p>
           </div>
         ))}
@@ -239,7 +239,7 @@ export default function DataEkonomiDaerah() {
       ? (petaProvinsi[kunciPeta(provinsi)] ?? "9999")
       : "9999";
     const kat = indikator.startsWith("pdrb_") && sektor ? `&kategori=${encodeURIComponent(sektor)}` : "";
-    fetch(`/api/ekonomi-bps/tren?kode=${kodeWilayah}&indikator=${indikatorEfektif}&mode=${mode}${kat}`)
+    fetch(`/api/ekonomi-bps/tren?kode=${kodeWilayah}&indikator=${indikator}&mode=${mode}${kat}`)
       .then((r) => r.json())
       .then((d) => setTren(d.titik ?? []))
       .catch(() => setTren([]));
@@ -776,10 +776,6 @@ export default function DataEkonomiDaerah() {
         </div>
       </div>
 
-      {/* ═══ BAGIAN 3: Panel Detail Lengkap Provinsi (muncul saat provinsi diklik) ═══ */}
-      {level === "provinsi" && provinsi && (
-        <PanelDetailProvinsi kode={kodeProvinsiAktif} nama={rapikanNama(provinsi)} />
-      )}
     </div>
   );
 }
@@ -1360,99 +1356,6 @@ function PanelRingkasanAI({
 /* ═══════════════════════════════════════════════════════════════════════
    BAGIAN 3 — Panel Detail Lengkap Provinsi (semua indikator + Top 5 sektor)
    ═══════════════════════════════════════════════════════════════════════ */
-function PanelDetailProvinsi({ kode, nama }: { kode: string; nama: string }) {
-  const [d, setD] = useState<{
-    nama?: string; indikator?: Record<string, unknown>[]; top5_sektor?: Record<string, unknown>[];
-    total_pdrb?: number | null;
-  } | null>(null);
-  const [memuat, setMemuat] = useState(true);
-
-  useEffect(() => {
-    if (!kode) return;
-    setMemuat(true);
-    fetch(`/api/ekonomi-bps/provinsi/${kode}/ringkasan`)
-      .then((r) => r.json())
-      .then(setD)
-      .catch(() => setD(null))
-      .finally(() => setMemuat(false));
-  }, [kode]);
-
-  if (!kode) return null;
-
-  const ind = (d?.indikator ?? []) as Record<string, unknown>[];
-  const top5 = (d?.top5_sektor ?? []) as Record<string, unknown>[];
-  const total = Number(d?.total_pdrb ?? 0);
-  const maksTop = top5.length ? Math.max(...top5.map((x) => Number(x.value))) : 0;
-
-  return (
-    <div className="mt-5 rounded-[22px] border border-slate-200 bg-white p-5">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-extrabold text-slate-600">
-          Profil Lengkap — {rapikanNama(String(d?.nama ?? nama))}
-        </h2>
-        <span className="text-[11px] font-semibold text-slate-400">
-          semua indikator tersedia · peringkat nasional
-        </span>
-      </div>
-
-      {memuat ? (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-            <div key={i} className="h-20 animate-pulse rounded-2xl bg-slate-100" />
-          ))}
-        </div>
-      ) : (
-        <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {ind.map((x, i) => (
-              <div key={i} className="rounded-2xl border border-slate-200 px-4 py-3">
-                <p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
-                  {String(x.label)}
-                </p>
-                <p className="mt-1 text-lg font-extrabold leading-tight text-blue-950">
-                  {Number(x.value).toLocaleString("id-ID", { maximumFractionDigits: 2 })}
-                </p>
-                <p className="text-[11px] font-semibold text-slate-500">{String(x.unit)}</p>
-                <p className="mt-1 text-[10.5px] font-bold text-slate-400">
-                  #{String(x.rank_nasional)} dari {String(x.total_provinsi)} provinsi · {String(x.year)}
-                </p>
-              </div>
-            ))}
-          </div>
-
-          {false && (
-            <div className="mt-5">
-              <h3 className="mb-2 text-[12px] font-extrabold uppercase tracking-wide text-slate-500">
-                Top 5 Sektor PDRB (lapangan usaha)
-              </h3>
-              <div className="space-y-2">
-                {top5.map((s, i) => {
-                  const v = Number(s.value);
-                  const pct = maksTop > 0 ? (v / maksTop) * 100 : 0;
-                  const porsi = total > 0 ? (v / total) * 100 : 0;
-                  return (
-                    <div key={i}>
-                      <div className="mb-1 flex items-center justify-between text-[11.5px]">
-                        <span className="font-semibold text-slate-700">{String(s.label)}</span>
-                        <span className="font-bold text-slate-600">
-                          {v.toLocaleString("id-ID", { maximumFractionDigits: 2 })}
-                          <span className="ml-2 font-semibold text-slate-400">{porsi.toFixed(1)}%</span>
-                        </span>
-                      </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div className="h-full rounded-full bg-blue-600" style={{ width: `${pct}%` }} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
 
 /* ═══════════════════════════════════════════════════════════════════════
    BAGIAN 3 — Chat tanya-lanjut AI (publik, khusus data BPS)
